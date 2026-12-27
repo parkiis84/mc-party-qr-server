@@ -19,7 +19,7 @@ const PORT = Number(process.env.PORT) || 3000;
 const DEFAULT_HOST_PIN = String(process.env.HOST_PIN || '2580').replace(/[^0-9]/g, '').slice(0, 8) || '2580';
 const PUBLIC_URL = (process.env.PUBLIC_URL || '').replace(/\/+$/, '');
 const MAX_ROOMS = 800;
-const MAX_PARTICIPANTS = 300;
+const MAX_PARTICIPANTS = 1000;
 const EMPTY_ROOM_TTL_MS = 30 * 60 * 1000;
 
 const GAME_KEYS = DATA.GAME_LIST.map(g => g.key);
@@ -198,6 +198,7 @@ function createRoom(pin, preset) {
     game: { type: null, phase: 'idle' },
     timers: [],
     throttleTimer: null,
+    throttleHostOnly: false,
     joinUrl: '',
     qrDataUrl: '',
     oxQuestions: DATA.OX_QUIZ.map(q => ({ ...q })),
@@ -225,6 +226,7 @@ function clearRoomTimers(room) {
 function destroyRoom(room) {
   clearRoomTimers(room);
   if (room.throttleTimer) { clearTimeout(room.throttleTimer); room.throttleTimer = null; }
+  room.throttleHostOnly = false;
   rooms.delete(room.code);
 }
 
@@ -416,6 +418,14 @@ function publicGame(room) {
 
 function publicState(room) {
   const ps = [...room.participants.values()];
+  // 팀별 memberIds를 한 번의 순회로 모아 1,000명 규모에서도 O(팀수 × 인원) 반복을 피한다.
+  const membersByTeam = new Map();
+  for (const p of ps) {
+    if (!p.teamId) continue;
+    let arr = membersByTeam.get(p.teamId);
+    if (!arr) { arr = []; membersByTeam.set(p.teamId, arr); }
+    arr.push(p.id);
+  }
   return {
     code: room.code,
     preset: room.preset,
@@ -424,7 +434,7 @@ function publicState(room) {
     participants: ps.map(p => ({ id: p.id, name: p.name, teamId: p.teamId, connected: p.connected, score: p.score })),
     teams: room.teams.map(t => ({
       id: t.id, name: t.name, color: t.color, score: t.score,
-      memberIds: ps.filter(p => p.teamId === t.id).map(p => p.id)
+      memberIds: membersByTeam.get(t.id) || []
     })),
     winner: room.winner,
     game: publicGame(room)
@@ -446,12 +456,39 @@ function broadcast(room) {
   room.lastActiveAt = Date.now();
   io.to('room:' + room.code).emit('room:update', publicState(room));
 }
-function broadcastThrottled(room) {
-  if (room.throttleTimer) return;
+/* 진행자(MC) 화면에만 상태를 보낸다. 연타 게임처럼 참가자 전원이 동시에 입력하는
+ * 구간에서 1,000명 팬아웃을 줄이기 위한 것 — 참가자 화면은 로컬 카운트로 이미
+ * 즉시 갱신되고, 라운드 종료 시 broadcast()로 전체 상태를 받는다. */
+function broadcastHosts(room) {
+  if (!room.hostSocketIds.size) return;
+  room.lastActiveAt = Date.now();
+  io.to('host:' + room.code).emit('room:update', publicState(room));
+}
+/* 방 인원이 많을수록 스로틀 간격을 넓혀 초당 브로드캐스트 폭주를 막는다.
+ * ~100명 이하 소규모 방은 기존 120ms 동작을 그대로 유지한다. */
+function throttleIntervalMs(room) {
+  const n = room.participants.size;
+  if (n <= 100) return 120;
+  if (n <= 300) return 200;
+  if (n <= 600) return 280;
+  return 350;
+}
+/* opts.hostOnly: 진행자 화면에만 보내는 예약.
+ * 같은 타이머에 전체 브로드캐스트 예약이 함께 잡히면 전체 브로드캐스트가 우선한다. */
+function broadcastThrottled(room, opts) {
+  const hostOnly = !!(opts && opts.hostOnly);
+  if (room.throttleTimer) {
+    if (!hostOnly) room.throttleHostOnly = false;
+    return;
+  }
+  room.throttleHostOnly = hostOnly;
   room.throttleTimer = setTimeout(() => {
     room.throttleTimer = null;
-    if (rooms.has(room.code)) broadcast(room);
-  }, 120);
+    const onlyHost = !!room.throttleHostOnly;
+    room.throttleHostOnly = false;
+    if (!rooms.has(room.code)) return;
+    if (onlyHost) broadcastHosts(room); else broadcast(room);
+  }, throttleIntervalMs(room));
 }
 function emitYou(room, p) {
   if (!p || !p.socketId) return;
@@ -694,7 +731,10 @@ games.speedtapTap = function (room, p, payload) {
   const c = clampInt(payload.count, 0, 80, 0);
   if (!c) return { ok: true, accepted: 0 };
   g.counts[p.id] = (g.counts[p.id] || 0) + c;
-  broadcastThrottled(room);
+  // 대규모 방에서는 연타 중 실시간 집계를 진행자 화면에만 보낸다.
+  // 참가자 화면은 로컬 카운트(localCount)로 즉시 갱신되고, 결과 발표 때 전체 상태를 받는다.
+  if (room.participants.size > 100) broadcastThrottled(room, { hostOnly: true });
+  else broadcastThrottled(room);
   return { ok: true, accepted: c };
 };
 
@@ -1032,7 +1072,7 @@ games.textAnswer = function (room, p, payload) {
     emitYou(room, p);
     toast(room, p.id, first ? '🎯 정답! 가장 빨라요! +15점' : '✅ 정답! +10점', 'win');
   }
-  broadcast(room);
+  broadcastThrottled(room);
   return { ok: true, correct: ok, first: ok && g.firstCorrect && g.firstCorrect.pid === p.id, pts };
 };
 
@@ -1182,7 +1222,7 @@ games.secretAck = function (room, p) {
   if (!room.secrets[p.id]) return { ok: false, error: '배정된 미션이 없어요.' };
   g.checked[p.id] = true;
   emitYou(room, p);
-  broadcast(room);
+  broadcastThrottled(room);
   return { ok: true };
 };
 
@@ -1865,7 +1905,7 @@ io.on('connection', socket => {
         assignSecretTo(room, p);
       }
       room.lastActiveAt = Date.now();
-      broadcast(room);
+      broadcastThrottled(room);
       emitYou(room, p);
       respond({
         ok: true, pid: p.id,
@@ -1924,7 +1964,7 @@ io.on('connection', socket => {
             p.connected = false;
             p.socketId = null;
             passBombIfHolderLeft(room, p);
-            broadcast(room);
+            broadcastThrottled(room);
           }
         }
       }
