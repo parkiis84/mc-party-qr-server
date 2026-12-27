@@ -1,0 +1,23 @@
+# =====================================================================
+#  Render 무료 플랜 Blueprint — MC 파티 스테이지 (QR 동시접속 15종 게임)
+#  사용법: GitHub에 이 폴더를 올린 뒤 Render → New → Blueprint → 저장소 선택
+#          또는 New → Web Service 에서 저장소를 고르면 아래 값이 자동 입력됨
+# =====================================================================
+services:
+  - type: web
+    name: mc-party-qr-server
+    runtime: node
+    plan: free
+    region: singapore          # 한국에서 가장 가까운 무료 리전 (oregon/frankfurt 등으로 바꿔도 됨)
+    branch: main
+    buildCommand: npm ci --omit=dev
+    startCommand: node server.js
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: HOST_PIN
+        value: "2580"          # 진행자 화면 잠금 기본 PIN (배포 후 Render 대시보드에서 변경 가능)
+      # - key: PUBLIC_URL       # (선택) QR에 찍을 주소를 직접 지정할 때만. 비워 두면 자동 감지
+      #   sync: false

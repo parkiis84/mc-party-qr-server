@@ -1,0 +1,22 @@
+{
+  "name": "mc-party-qr-server",
+  "version": "1.0.0",
+  "description": "QR 동시접속 15종 레크리에이션·추첨 실시간 멀티플레이 웹앱 (Node.js + Express + Socket.IO)",
+  "main": "server.js",
+  "private": true,
+  "scripts": {
+    "start": "node server.js",
+    "test": "node test/socket_test.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "qrcode": "^1.5.4",
+    "socket.io": "^4.8.1"
+  },
+  "devDependencies": {
+    "socket.io-client": "^4.8.1"
+  }
+}

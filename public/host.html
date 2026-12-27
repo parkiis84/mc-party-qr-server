@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0F1322">
+  <title>MC 파티 스테이지 — 진행자(MC) 화면</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E🎉%3C/text%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/shared.css">
+</head>
+<body class="host-body">
+
+  <!-- ===== 시작: 방 만들기 ===== -->
+  <div id="setup-screen" class="setup-screen">
+    <div class="setup-card">
+      <div class="logo">🎉</div>
+      <h1>MC 파티 스테이지</h1>
+      <p class="sub">QR 하나로 하객 전원이 폰으로 동시 접속하는<br>15종 레크리에이션 · 추첨 진행 화면</p>
+
+      <div class="form-row">
+        <label for="setup-pin">진행자 PIN (숫자 4~8자리)</label>
+        <input id="setup-pin" class="input" inputmode="numeric" pattern="[0-9]*" maxlength="8" value="2580" autocomplete="off">
+        <div class="tip">참가자가 MC 화면을 임의로 조작하지 못하게 잠글 때 쓰는 PIN입니다. (기본 2580)</div>
+      </div>
+      <div class="form-row">
+        <label for="setup-preset">행사 프리셋</label>
+        <select id="setup-preset" class="select">
+          <option value="all">전체 (기본)</option>
+          <option value="dol">돌잔치</option>
+          <option value="company">회사·워크숍</option>
+          <option value="yearend">송년회</option>
+        </select>
+      </div>
+      <button id="create-btn" class="btn btn-gold btn-xl btn-block">방 만들기 · QR 생성</button>
+      <div id="setup-err" class="setup-err"></div>
+
+      <p class="tip" style="margin-top:14px">이미 만든 방이 있으면 코드와 PIN으로 이어서 진행할 수 있어요.</p>
+      <div class="row" style="margin-top:8px">
+        <input id="resume-code" class="input" style="flex:1;min-width:96px" placeholder="방 코드 4자리" inputmode="numeric" maxlength="4" autocomplete="off">
+        <input id="resume-pin" class="input" style="flex:1;min-width:80px" placeholder="PIN" inputmode="numeric" maxlength="8" autocomplete="off">
+        <button id="resume-btn" class="btn btn-ghost">이어하기</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== 진행 화면 ===== -->
+  <div id="host-app" class="host-app hidden">
+    <header class="host-top">
+      <div class="brand">🎉 <span class="long">MC 파티 스테이지</span> <span class="badge">QR 동시접속</span></div>
+      <div class="room-chip">방 코드 <b id="room-code">----</b></div>
+      <div class="top-right">
+        <select id="preset-select" class="select" title="행사 프리셋">
+          <option value="all">전체</option>
+          <option value="dol">돌잔치</option>
+          <option value="company">회사·워크숍</option>
+          <option value="yearend">송년회</option>
+        </select>
+        <button id="qr-big-btn" class="btn btn-gold" data-action="ui:qr-modal">🔳 QR 크게 보기</button>
+        <button id="lock-btn" class="btn btn-ghost" data-action="ui:lock-toggle">🔒 잠금</button>
+        <button id="new-room-btn" class="btn btn-ghost" data-action="ui:new-room" title="새 방 만들기">✚ 새 방</button>
+      </div>
+    </header>
+
+    <main class="host-main">
+      <aside class="host-side">
+        <div class="qr-card">
+          <img id="qr-img" alt="참가 QR코드">
+          <div class="join-url" id="join-url"></div>
+          <div class="hint">📱 폰 <b>카메라</b>로 QR을 찍으면 1초 입장!</div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-title"><span>👥 참가자</span><span class="count" id="p-count">0</span></div>
+          <div id="participants" class="plist"></div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-title"><span>🏆 팀 점수판</span><span class="count" id="t-count">0팀</span></div>
+          <div id="teams" class="teams-box"></div>
+          <div class="team-controls">
+            <span class="clabel">팀</span>
+            <select id="team-count" class="select">
+              <option value="2">2팀</option>
+              <option value="3">3팀</option>
+              <option value="4" selected>4팀</option>
+              <option value="5">5팀</option>
+              <option value="6">6팀</option>
+              <option value="7">7팀</option>
+              <option value="8">8팀</option>
+            </select>
+            <button id="team-shuffle-btn" class="btn btn-mint btn-sm" data-action="teams:setup">🎲 팀 나누기</button>
+            <button id="score-reset-btn" class="btn btn-ghost btn-sm" data-action="ui:reset-scores">점수 초기화</button>
+            <button id="winner-btn" class="btn btn-gold btn-sm" data-action="teams:declareWinner">🏆 우승 발표</button>
+          </div>
+        </div>
+      </aside>
+
+      <section class="host-stage">
+        <div class="stage" id="stage"></div>
+        <div class="stage-controls" id="stage-controls"></div>
+      </section>
+    </main>
+
+    <nav class="game-bar" id="game-bar"></nav>
+  </div>
+
+  <!-- ===== QR 크게 보기 모달 ===== -->
+  <div id="qr-modal" class="modal hidden">
+    <div class="modal-close"><button class="btn btn-ghost btn-sm" data-action="ui:close-modal" data-payload='{"id":"qr-modal"}'>✕ 닫기</button></div>
+    <div class="modal-box qr-big-box">
+      <img id="qr-big-img" alt="참가 QR코드 크게 보기">
+      <div class="code-big" id="qr-big-code">----</div>
+      <div class="url" id="qr-big-url"></div>
+      <p class="muted" style="margin-top:10px;font-size:14px">폰 카메라 앱으로 QR을 비추면 자동으로 입장 화면이 열립니다.</p>
+    </div>
+  </div>
+
+  <!-- ===== PIN 잠금 해제 모달 ===== -->
+  <div id="pin-modal" class="modal hidden">
+    <div class="modal-close"><button class="btn btn-ghost btn-sm" data-action="ui:close-modal" data-payload='{"id":"pin-modal"}'>✕ 닫기</button></div>
+    <div class="modal-box" style="width:min(92vw,400px);text-align:center">
+      <div style="font-size:48px">🔒</div>
+      <h2 style="margin:6px 0 4px">진행자 잠금 해제</h2>
+      <p class="muted" style="font-size:14px;margin-bottom:14px">방을 만들 때 정한 PIN을 입력해 주세요.</p>
+      <input id="pin-input" class="input" type="password" inputmode="numeric" maxlength="8" placeholder="PIN" autocomplete="off" style="text-align:center;font-size:24px;letter-spacing:0.3em">
+      <div id="pin-err" class="setup-err"></div>
+      <button class="btn btn-gold btn-lg btn-block" data-action="ui:unlock">잠금 해제</button>
+    </div>
+  </div>
+
+  <!-- ===== 룰렛 항목 편집 모달 ===== -->
+  <div id="roulette-modal" class="modal hidden">
+    <div class="modal-close"><button class="btn btn-ghost btn-sm" data-action="ui:close-modal" data-payload='{"id":"roulette-modal"}'>✕ 닫기</button></div>
+    <div class="modal-box" style="width:min(94vw,520px)">
+      <h2 style="margin-bottom:4px">🎡 룰렛 항목 편집</h2>
+      <p class="muted" style="font-size:14px;margin-bottom:10px">한 줄에 항목 하나씩, 2~12개까지 넣어 주세요.</p>
+      <textarea id="roulette-items-input" class="textarea" rows="9"></textarea>
+      <button class="btn btn-gold btn-lg btn-block" style="margin-top:12px" data-action="ui:apply-roulette">적용하기</button>
+    </div>
+  </div>
+
+  <!-- ===== OX 문제 추가 모달 ===== -->
+  <div id="ox-modal" class="modal hidden">
+    <div class="modal-close"><button class="btn btn-ghost btn-sm" data-action="ui:close-modal" data-payload='{"id":"ox-modal"}'>✕ 닫기</button></div>
+    <div class="modal-box" style="width:min(94vw,520px)">
+      <h2 style="margin-bottom:4px">✏️ OX 문제 직접 추가</h2>
+      <p class="muted" style="font-size:14px;margin-bottom:10px">추가한 문제는 현재 방의 문제 목록 맨 끝에 붙습니다.</p>
+      <label class="clabel">문제</label>
+      <textarea id="ox-q-input" class="textarea" rows="3" placeholder="예: 우리 회사 점심 시간은 12시이다."></textarea>
+      <div class="row" style="margin-top:10px">
+        <div class="grow"><label class="clabel">정답</label>
+          <select id="ox-a-input" class="select"><option value="O">⭕ O</option><option value="X">❌ X</option></select>
+        </div>
+        <div class="grow"><label class="clabel">해설 (선택)</label>
+          <input id="ox-note-input" class="input" maxlength="120" placeholder="정답 공개 때 보여 줄 한 줄 해설">
+        </div>
+      </div>
+      <button class="btn btn-gold btn-lg btn-block" style="margin-top:12px" data-action="ui:apply-ox-add">문제 추가</button>
+    </div>
+  </div>
+
+  <canvas id="fx-canvas"></canvas>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script src="/fx.js"></script>
+  <script src="/data/games_data.js"></script>
+  <script src="/host.js"></script>
+</body>
+</html>

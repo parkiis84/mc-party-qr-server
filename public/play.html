@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#0F1322">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <title>파티 입장 — MC 파티 스테이지</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E🎉%3C/text%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/shared.css">
+</head>
+<body class="play-body">
+  <div class="play-wrap">
+
+    <!-- ===== 입장 화면 ===== -->
+    <div id="join-screen" class="join-screen">
+      <div class="join-logo">🎉</div>
+      <h1>파티 입장</h1>
+      <p class="sub">앱 설치·회원가입 없이<br>닉네임만 입력하면 1초 입장!</p>
+      <div class="join-card">
+        <div class="roomline">방 코드 <b id="join-code">----</b></div>
+        <div id="join-code-wrap" class="hidden">
+          <label for="join-code-input">방 코드 4자리 직접 입력</label>
+          <input id="join-code-input" class="input" inputmode="numeric" pattern="[0-9]*" maxlength="4" placeholder="1234" autocomplete="off">
+        </div>
+        <label for="join-name">닉네임 (최대 12자)</label>
+        <input id="join-name" class="input" maxlength="12" placeholder="예: 홍길동" autocomplete="off" enterkeyhint="done">
+        <div id="join-team-wrap" class="hidden">
+          <label for="join-team">팀 선택 (선택)</label>
+          <select id="join-team" class="select"></select>
+        </div>
+        <div id="join-err" class="join-err"></div>
+        <button id="join-btn" class="btn btn-gold btn-xl btn-block" style="margin-top:6px">입장하기 🚀</button>
+      </div>
+      <div class="join-steps">
+        <span class="pill">🎰 추첨</span><span class="pill">⚡ 연타</span><span class="pill">⭕ OX</span>
+        <span class="pill">💣 폭탄</span><span class="pill">🧠 텔레파시</span><span class="pill">🎲 팀빌딩</span>
+      </div>
+    </div>
+
+    <!-- ===== 게임 화면 ===== -->
+    <div id="play-app" class="hidden" style="display:flex;flex-direction:column;flex:1;min-height:0">
+      <header class="play-top">
+        <div class="me">
+          <span class="nm" id="me-name">-</span>
+          <span class="team-badge hidden" id="me-team"></span>
+        </div>
+        <span class="score-chip" id="me-score"></span>
+      </header>
+      <main class="play-main">
+        <div id="play-main" class="play-screen"></div>
+      </main>
+    </div>
+
+  </div>
+
+  <canvas id="fx-canvas"></canvas>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script src="/fx.js"></script>
+  <script src="/data/games_data.js"></script>
+  <script src="/play.js"></script>
+</body>
+</html>
