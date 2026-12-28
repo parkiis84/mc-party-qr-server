@@ -14,6 +14,68 @@
   const LS_KEY = 'mcparty_host_v1';
   const PRESET_LABELS = DATA.PRESETS;
 
+  /* 문항 편집 · 수량 설정 */
+  const LS_CONTENT_KEY = 'mcparty_content_v1';
+  const CE_TABS = [
+    { key: 'ox', label: '⭕ OX', unit: '문제' },
+    { key: 'choseong', label: '🔤 초성', unit: '문제' },
+    { key: 'emoji', label: '😀 이모지', unit: '문제' },
+    { key: 'balance', label: '⚖️ 밸런스', unit: '문제' },
+    { key: 'charades', label: '🤸 몸으로', unit: '제시어' },
+    { key: 'secret', label: '🤫 비밀 미션', unit: '카드' },
+    { key: 'roulette', label: '🎡 룰렛', unit: '칸' },
+    { key: 'dice', label: '🎲 주사위', unit: '항목' },
+    { key: 'cards', label: '🃏 카드', unit: '장' }
+  ];
+  const CE_DICE_KINDS = [
+    { key: 'penalty', label: '🪑 벌칙' },
+    { key: 'mission', label: '🎯 미션' },
+    { key: 'cheers', label: '🥂 건배사' }
+  ];
+  const CE_FIELDS = {
+    ox: [
+      { key: 'q', label: '문제', type: 'textarea', rows: 3, max: 120, required: true, ph: '예: 우리 회사 점심 시간은 12시이다.' },
+      { key: 'a', label: '정답', type: 'select', options: [['O', '⭕ O'], ['X', '❌ X']], required: true },
+      { key: 'note', label: '해설 (선택)', type: 'text', max: 120, ph: '정답 공개 때 보여 줄 한 줄 해설' },
+      { key: 'timeSec', label: '제한 시간(초, 비우면 기본 15초)', type: 'number', min: 5, max: 60 }
+    ],
+    choseong: [
+      { key: 'category', label: '카테고리', type: 'text', max: 12, ph: '예: 초성 단어 / 노래 제목' },
+      { key: 'prompt', label: '초성·제시어 (화면에 크게 표시)', type: 'text', max: 24, required: true, ph: '예: ㅅㄱㅅ' },
+      { key: 'answer', label: '정답', type: 'text', max: 30, required: true, ph: '예: 삼겹살' },
+      { key: 'accept', label: '추가 정답 (쉼표로 구분, 선택)', type: 'text', max: 200, ph: '예: 삼겹살, 돼지고기' },
+      { key: 'hints', label: '힌트 (한 줄에 하나씩, 최대 5개)', type: 'textarea', rows: 2, max: 300, ph: '첫 번째 힌트' }
+    ],
+    emoji: [
+      { key: 'category', label: '카테고리', type: 'text', max: 12, ph: '예: 영화 / 음식' },
+      { key: 'prompt', label: '이모지 (화면에 크게 표시)', type: 'text', max: 24, required: true, ph: '예: 🦁👑' },
+      { key: 'answer', label: '정답', type: 'text', max: 30, required: true, ph: '예: 라이온킹' },
+      { key: 'accept', label: '추가 정답 (쉼표로 구분, 선택)', type: 'text', max: 200, ph: '예: 라이온 킹' },
+      { key: 'hints', label: '힌트 (한 줄에 하나씩, 최대 5개)', type: 'textarea', rows: 2, max: 300 }
+    ],
+    balance: [
+      { key: 'a', label: '🅰️ 선택지 A', type: 'text', max: 40, required: true, ph: '예: 민트초코' },
+      { key: 'b', label: '🅱️ 선택지 B', type: 'text', max: 40, required: true, ph: '예: 마라탕' }
+    ],
+    charades: [
+      { key: 'word', label: '제시어', type: 'text', max: 20, required: true, ph: '예: 코끼리' },
+      { key: 'cat', label: '카테고리', type: 'text', max: 12, ph: '예: 동물' }
+    ],
+    secret: [
+      { key: 'type', label: '카드 종류', type: 'select', options: [['미션', '🎭 미션'], ['금기어', '🤐 금기어']], required: true },
+      { key: 'emoji', label: '이모지', type: 'text', max: 4, ph: '예: 🎯' },
+      { key: 'text', label: '미션 문구', type: 'textarea', rows: 2, max: 120, required: true, ph: '예: 옆 사람에게 진심 어린 칭찬 3가지 말하기' }
+    ],
+    roulette: [
+      { key: 'label', label: '룰렛 항목 이름', type: 'text', max: 24, required: true, ph: '예: 🎁 골드 상품권' }
+    ],
+    dice: [
+      { key: 'label', label: '주사위 항목 문구', type: 'text', max: 40, required: true, ph: '예: 🎤 노래 한 소절 부르기' }
+    ]
+  };
+  let content = null;       // 서버 방의 문항 콘텐츠 사본 (host 전용)
+  const ce = { game: 'ox', diceKind: 'penalty', editing: -1, form: {}, error: '' };
+
   const socket = io({ reconnection: true, reconnectionDelay: 800, reconnectionAttempts: 30 });
 
   let room = null;          // { code, pin, joinUrl, qrDataUrl }
@@ -39,7 +101,7 @@
     PartyFX.clock.sync(socket);
     if (room && !socket._firstConnect) {
       socket.emit('host:resume', { code: room.code, pin: room.pin }, res => {
-        if (res && res.ok) applyRoomInfo(res);
+        if (res && res.ok) applyRoomInfo(res, 'resume');
       });
     }
     socket._firstConnect = false;
@@ -51,6 +113,12 @@
     if (!room) return;
     state = s;
     renderAll();
+  });
+  socket.on('content:update', c => {
+    if (!c) return;
+    content = c;
+    saveLocalContent();
+    if (ce.editing === -1) renderContentModal();
   });
   socket.on('celebrate', ev => {
     if (!ev) return;
@@ -73,10 +141,12 @@
     setTimeout(() => { if (b.parentNode) b.remove(); }, 3400);
   }
 
-  function applyRoomInfo(info) {
+  function applyRoomInfo(info, mode) {
     room = { code: info.code, pin: info.pin || (room && room.pin), joinUrl: info.joinUrl, qrDataUrl: info.qrDataUrl };
     try { localStorage.setItem(LS_KEY, JSON.stringify({ code: room.code, pin: room.pin })); } catch (e) { /* ignore */ }
     state = info.state;
+    if (info.content) content = info.content;
+    if (mode) syncSavedContentToRoom(mode);
     $('setup-screen').classList.add('hidden');
     $('host-app').classList.remove('hidden');
     $('room-code').textContent = room.code;
@@ -101,7 +171,7 @@
     $('create-btn').disabled = true;
     socket.emit('host:create', { pin: pin || undefined, preset }, res => {
       $('create-btn').disabled = false;
-      if (res && res.ok) applyRoomInfo(res);
+      if (res && res.ok) applyRoomInfo(res, 'create');
       else $('setup-err').textContent = (res && res.error) || '방을 만들지 못했어요.';
     });
   });
@@ -111,7 +181,7 @@
     $('setup-err').textContent = '';
     if (!/^\d{4}$/.test(code)) { $('setup-err').textContent = '4자리 방 코드를 입력해 주세요.'; return; }
     socket.emit('host:resume', { code, pin }, res => {
-      if (res && res.ok) applyRoomInfo(res);
+      if (res && res.ok) applyRoomInfo(res, 'resume');
       else $('setup-err').textContent = (res && res.error) || '이어할 수 없어요.';
     });
   });
@@ -170,31 +240,78 @@
       case 'ui:reset-scores':
         if (window.confirm('모든 팀·참가자 점수를 0으로 초기화할까요?')) await act('teams:resetScores');
         return;
-      case 'ui:roulette-edit': {
-        const inp = $('roulette-items-input');
-        inp.value = (state.game.items || []).join('\n');
-        $('roulette-modal').classList.remove('hidden');
+      /* --- 문항 편집 · 수량 설정 --- */
+      case 'ui:content-edit': return ceOpen(payload && payload.game);
+      case 'ui:content-close': { $('content-modal').classList.add('hidden'); return; }
+      case 'ui:content-tab': {
+        if (CE_TABS.some(t => t.key === payload.game)) ce.game = payload.game;
+        ce.editing = -1; ce.error = ''; ce.form = {};
+        renderContentModal();
         return;
       }
-      case 'ui:apply-roulette': {
-        const items = $('roulette-items-input').value.split('\n').map(s => s.trim()).filter(Boolean);
-        const r = await act('roulette:setItems', { items });
-        if (r && r.ok) $('roulette-modal').classList.add('hidden');
+      case 'ui:content-dicekind': {
+        if (CE_DICE_KINDS.some(d => d.key === payload.kind)) ce.diceKind = payload.kind;
+        ce.editing = -1; ce.error = ''; ce.form = {};
+        renderContentModal();
         return;
       }
-      case 'ui:ox-add':
-        $('ox-q-input').value = '';
-        $('ox-note-input').value = '';
-        $('ox-a-input').value = 'O';
-        $('ox-modal').classList.remove('hidden');
+      case 'ui:content-qty-step': {
+        if (ceGameActive()) return;
+        return ceApplyQuantity(ceQtyValue() + Number(payload.delta || 0));
+      }
+      case 'ui:content-qty-set': {
+        if (ceGameActive()) return;
+        return ceApplyQuantity(Number(payload.qty));
+      }
+      case 'ui:content-add': {
+        if (ceGameActive() || !content) return;
+        ce.editing = -2; ce.error = ''; ce.form = ceDefaults();
+        renderContentModal();
+        ceFocusEditor();
         return;
-      case 'ui:apply-ox-add': {
-        const r = await act('ox:addQuestion', {
-          q: $('ox-q-input').value, a: $('ox-a-input').value, note: $('ox-note-input').value
-        });
+      }
+      case 'ui:content-edit-item': {
+        if (ceGameActive()) return;
+        const it = ceItems()[payload.index];
+        if (it === undefined) return;
+        ce.editing = Number(payload.index); ce.error = ''; ce.form = ceToForm(it);
+        renderContentModal();
+        ceFocusEditor();
+        return;
+      }
+      case 'ui:content-delete-item': {
+        if (ceGameActive()) return;
+        const idx = Number(payload.index);
+        const list = ceItems();
+        if (idx < 0 || idx >= list.length) return;
+        if (list.length <= ceMinItems()) {
+          PartyFX.toast('⚠️ 최소 ' + ceMinItems() + '개 항목은 남겨야 해요', 'bad');
+          return;
+        }
+        if (!window.confirm((idx + 1) + '번 항목을 삭제할까요?\n' + ceTitle(list[idx]).slice(0, 40))) return;
+        const next = list.slice(); next.splice(idx, 1);
+        if (ce.editing === idx) { ce.editing = -1; ce.form = {}; }
+        else if (ce.editing > idx) ce.editing -= 1;
+        return ceApplyList(next);
+      }
+      case 'ui:content-save': return ceSaveItem();
+      case 'ui:content-cancel': {
+        ce.editing = -1; ce.error = ''; ce.form = {};
+        renderContentModal();
+        return;
+      }
+      case 'ui:content-reset': {
+        if (ceGameActive() || !content) return;
+        const tab = ceTabMeta(ce.game);
+        if (!window.confirm(tab.label + ' 문항을 기본 문제로 되돌릴까요?\n직접 추가·수정한 내용과 수량이 초기화돼요.')) return;
+        const kind = ce.game;
+        const r = await act('content:reset', { game: kind });
         if (r && r.ok) {
-          $('ox-modal').classList.add('hidden');
-          PartyFX.toast('✏️ 문제를 추가했어요! (총 ' + r.total + '문제)');
+          if (r.content) content = r.content;
+          ce.editing = -1; ce.error = ''; ce.form = {};
+          saveLocalContent();
+          renderContentModal();
+          PartyFX.toast('↺ 기본 문제로 되돌렸어요');
         }
         return;
       }
@@ -243,6 +360,10 @@
     if (action === 'lucky:setCount') act('lucky:setCount', { count: Number(el.value) });
     else if (action === 'roulette:template') act('roulette:template', { preset: el.value });
     else if (action === 'timer:setTarget') act('timer:setTarget', { targetSec: Number(el.value) });
+    else if (action === 'content:qty' || action === 'content:qty-range') {
+      if (ceGameActive()) { renderContentModal(); return; }
+      ceApplyQuantity(Number(el.value));
+    }
   });
   $('preset-select').addEventListener('change', e => {
     act('preset:set', { preset: e.target.value });
@@ -266,6 +387,390 @@
   document.querySelectorAll('.modal').forEach(m => {
     m.addEventListener('click', e => { if (e.target === m) m.classList.add('hidden'); });
   });
+
+  /* =================================================================
+   *  문항 편집 · 수량 설정 — 모달 렌더링 & 서버 반영
+   * ================================================================= */
+  function ceTabMeta(key) { return CE_TABS.find(t => t.key === key) || CE_TABS[0]; }
+  function ceItems() {
+    if (!content) return [];
+    if (ce.game === 'dice') return ((content.dice.items || {})[ce.diceKind] || []).slice();
+    if (ce.game === 'cards') return [];
+    return ((content[ce.game] && content[ce.game].items) || []);
+  }
+  function ceMinItems() { return ce.game === 'roulette' ? 2 : 1; }
+  function ceMinQty() { return ce.game === 'cards' ? 4 : 1; }
+  function ceMaxQty() { return ce.game === 'cards' ? 24 : ceItems().length; }
+  function ceQtyValue() {
+    if (!content) return 0;
+    if (ce.game === 'cards') return content.cards.quantity;
+    if (ce.game === 'dice' || ce.game === 'roulette') return ceItems().length;
+    return content[ce.game].quantity || ceItems().length;
+  }
+  function ceGameActive() {
+    if (!state || !state.game || !state.game.type) return false;
+    const g = state.game;
+    if (ce.game === 'dice' || ce.game === 'cards') return false;
+    if (g.type !== ce.game) return false;
+    if (ce.game === 'roulette') return g.phase === 'spinning';
+    return g.phase !== 'idle';
+  }
+  function ceTitle(it) {
+    switch (ce.game) {
+      case 'ox': return it.q;
+      case 'choseong':
+      case 'emoji': return it.prompt + '  →  ' + it.answer;
+      case 'balance': return it.a + '  VS  ' + it.b;
+      case 'charades': return it.word;
+      case 'secret': return (it.emoji || '') + ' ' + it.text;
+      default: return String(it);
+    }
+  }
+  function ceSub(it) {
+    switch (ce.game) {
+      case 'ox': {
+        const parts = ['정답 ' + (it.a === 'O' ? '⭕ O' : '❌ X')];
+        if (it.note) parts.push(it.note);
+        if (it.timeSec) parts.push('⏱ ' + it.timeSec + '초');
+        return parts.join(' · ');
+      }
+      case 'choseong':
+      case 'emoji': {
+        const parts = [it.category || ''];
+        if (it.accept && it.accept.length) parts.push('추가 정답 ' + it.accept.length + '개');
+        parts.push('힌트 ' + ((it.hints || []).length) + '개');
+        return parts.filter(Boolean).join(' · ');
+      }
+      case 'charades': return it.cat || '';
+      case 'secret': return it.type || '';
+      default: return '';
+    }
+  }
+  function ceDefaults() {
+    if (ce.game === 'ox') return { q: '', a: 'O', note: '', timeSec: '' };
+    if (ce.game === 'secret') return { type: '미션', emoji: '', text: '' };
+    return {};
+  }
+  function ceToForm(it) {
+    const out = {};
+    for (const f of (CE_FIELDS[ce.game] || [])) {
+      let v = it && typeof it === 'object' ? it[f.key] : (f.key === 'label' ? it : '');
+      if (Array.isArray(v)) v = f.key === 'hints' ? v.join('\n') : v.join(', ');
+      out[f.key] = v == null ? '' : String(v);
+    }
+    return out;
+  }
+  function ceReadForm() {
+    const out = {};
+    for (const f of (CE_FIELDS[ce.game] || [])) {
+      const el = $('ce-f-' + f.key);
+      out[f.key] = el ? String(el.value) : '';
+    }
+    return out;
+  }
+  function ceFocusEditor() {
+    const ed = $('ce-editor');
+    if (ed && ed.scrollIntoView) { try { ed.scrollIntoView({ block: 'nearest' }); } catch (e) { /* ignore */ } }
+    const first = document.querySelector('#ce-editor .input, #ce-editor .textarea, #ce-editor .select');
+    if (first) { try { first.focus(); } catch (e) { /* ignore */ } }
+  }
+
+  function ceTabsHTML() {
+    return CE_TABS.map(t => `<button class="ce-tab ${t.key === ce.game ? 'active' : ''}" data-action="ui:content-tab" data-payload='{"game":"${t.key}"}'>${t.label}</button>`).join('');
+  }
+
+  function ceQtyHTML() {
+    if (!content) return '';
+    const locked = ceGameActive();
+    const dis = locked ? 'disabled' : '';
+    const unit = ceTabMeta(ce.game).unit;
+    if (ce.game === 'dice') return `<div class="ce-qty-note">🎲 주사위는 굴릴 때마다 항목 중 하나가 무작위로 나와요. 종류별 항목을 자유롭게 고칠 수 있어요.</div>`;
+    if (ce.game === 'roulette') return `<div class="ce-qty-note">🎡 룰렛은 항목 수가 곧 칸 수예요 (2~12개).</div>`;
+    if (ce.game === 'cards') {
+      const v = content.cards.quantity;
+      return `<div class="ce-qty-row">
+          <span class="ce-qty-label">🃏 카드 수</span>
+          <button class="ce-step" data-action="ui:content-qty-step" data-payload='{"delta":-1}' aria-label="카드 수 줄이기" ${dis}>−</button>
+          <input id="ce-qty-input" class="input ce-qty-input" type="number" inputmode="numeric" min="4" max="24" value="${v}" data-change="content:qty" ${dis}>
+          <button class="ce-step" data-action="ui:content-qty-step" data-payload='{"delta":1}' aria-label="카드 수 늘리기" ${dis}>＋</button>
+          <span class="ce-qty-max">/ 최대 24장</span>
+        </div>
+        <input id="ce-qty-range" class="ce-range" type="range" min="4" max="24" step="1" value="${v}" data-change="content:qty-range" aria-label="카드 수 슬라이더" ${dis}>
+        <div class="ce-qty-hint">카드판에 <b class="gold-text">${v}장</b>을 펼칩니다. (기본 16장 · 4~24장)</div>`;
+    }
+    const items = ceItems();
+    const max = Math.max(1, items.length);
+    const v = Math.min(max, content[ce.game].quantity || max);
+    const chips = [1, 3, 5, 10, 20, 50, max].filter((n, i, a) => n <= max && a.indexOf(n) === i).map(n =>
+      `<button class="ce-chip ${n === v ? 'active' : ''}" data-action="ui:content-qty-set" data-payload='{"qty":${n}}' ${dis}>${n === max ? '전체 ' + max : n + unit}</button>`).join('');
+    return `<div class="ce-qty-row">
+        <span class="ce-qty-label">진행할 ${unit} 수</span>
+        <button class="ce-step" data-action="ui:content-qty-step" data-payload='{"delta":-1}' aria-label="수량 줄이기" ${dis || (v <= 1 ? 'disabled' : '')}>−</button>
+        <input id="ce-qty-input" class="input ce-qty-input" type="number" inputmode="numeric" min="1" max="${max}" value="${v}" data-change="content:qty" ${dis}>
+        <button class="ce-step" data-action="ui:content-qty-step" data-payload='{"delta":1}' aria-label="수량 늘리기" ${dis || (v >= max ? 'disabled' : '')}>＋</button>
+        <span class="ce-qty-max">/ 전체 ${max}${unit}</span>
+      </div>
+      <input id="ce-qty-range" class="ce-range" type="range" min="1" max="${max}" step="1" value="${v}" data-change="content:qty-range" aria-label="수량 슬라이더" ${dis}>
+      <div class="ce-qty-chips">${chips}</div>
+      <div class="ce-qty-hint">전체 ${max}${unit} 중 앞에서부터 <b class="gold-text">${v}${unit}</b>만 진행합니다. (기본값: 전체)</div>`;
+  }
+
+  function ceListHTML() {
+    if (!content) return '';
+    const locked = ceGameActive();
+    const dis = locked ? 'disabled' : '';
+    if (ce.game === 'cards') return `<div class="ce-note">🃏 카드 보드는 카드 수(4~24장)만 조절할 수 있어요. 카드 내용은 뒤집을 때마다 무작위로 섞여요.</div>`;
+    let html = '';
+    if (ce.game === 'dice') {
+      html += `<div class="ce-subtabs">${CE_DICE_KINDS.map(d => {
+        const n = ((content.dice.items || {})[d.key] || []).length;
+        return `<button class="ce-subtab ${ce.diceKind === d.key ? 'active' : ''}" data-action="ui:content-dicekind" data-payload='{"kind":"${d.key}"}'>${d.label} (${n})</button>`;
+      }).join('')}</div>`;
+    }
+    const items = ceItems();
+    const unit = ceTabMeta(ce.game).unit;
+    html += `<div class="ce-list-head"><span>전체 <b>${items.length}</b>${unit}</span><span class="muted">${ce.game === 'roulette' ? '2~12개' : ce.game === 'dice' ? '종류별 1~60개' : '최대 ' + (ce.game === 'charades' ? 120 : 100) + '개'}</span></div>`;
+    html += items.map((it, i) => `
+      <div class="ce-item${ce.editing === i ? ' editing' : ''}">
+        <span class="ce-no">${i + 1}</span>
+        <div class="ce-item-body">
+          <div class="ce-item-title">${esc(ceTitle(it))}</div>
+          ${ceSub(it) ? `<div class="ce-item-sub">${esc(ceSub(it))}</div>` : ''}
+        </div>
+        <div class="ce-item-btns">
+          <button class="ce-mini" data-action="ui:content-edit-item" data-payload='{"index":${i}}' aria-label="${i + 1}번 항목 수정" title="수정" ${dis}>✏️<span>수정</span></button>
+          <button class="ce-mini danger" data-action="ui:content-delete-item" data-payload='{"index":${i}}' aria-label="${i + 1}번 항목 삭제" title="삭제" ${dis}>🗑️<span>삭제</span></button>
+        </div>
+      </div>`).join('');
+    return html;
+  }
+
+  function ceFormHTML() {
+    const fields = CE_FIELDS[ce.game] || [];
+    const f = ce.form || {};
+    const inputs = fields.map(fd => {
+      const id = 'ce-f-' + fd.key;
+      const v = f[fd.key] == null ? '' : String(f[fd.key]);
+      if (fd.type === 'textarea') {
+        return `<label class="clabel" for="${id}">${esc(fd.label)}</label><textarea id="${id}" class="textarea ce-textarea" rows="${fd.rows || 2}" placeholder="${esc(fd.ph || '')}">${esc(v)}</textarea>`;
+      }
+      if (fd.type === 'select') {
+        return `<label class="clabel" for="${id}">${esc(fd.label)}</label><select id="${id}" class="select">${fd.options.map(([val, lab]) => `<option value="${esc(val)}" ${v === val ? 'selected' : ''}>${esc(lab)}</option>`).join('')}</select>`;
+      }
+      const num = fd.type === 'number';
+      return `<label class="clabel" for="${id}">${esc(fd.label)}</label><input id="${id}" class="input" type="${num ? 'number' : 'text'}" ${num ? `min="${fd.min}" max="${fd.max}" inputmode="numeric"` : ''} value="${esc(v)}" placeholder="${esc(fd.ph || '')}" autocomplete="off" ${!num && fd.max ? `maxlength="${fd.max}"` : ''}>`;
+    }).join('');
+    const title = ce.editing >= 0 ? `✏️ ${ce.editing + 1}번 항목 수정` : '➕ 새 항목 추가';
+    let diceNote = '';
+    if (ce.game === 'dice') {
+      const dk = CE_DICE_KINDS.find(d => d.key === ce.diceKind);
+      diceNote = `<div class="ce-form-sub">${dk ? dk.label : ''} 주사위에 넣을 문구</div>`;
+    }
+    return `<div class="ce-form">
+        <div class="ce-form-title">${title}</div>
+        ${diceNote}
+        ${ce.error ? `<div class="ce-err">⚠️ ${esc(ce.error)}</div>` : ''}
+        ${inputs}
+        <div class="ce-form-btns">
+          <button class="btn btn-gold btn-lg" data-action="ui:content-save">${ce.editing >= 0 ? '💾 저장' : '➕ 추가'}</button>
+          <button class="btn btn-ghost btn-lg" data-action="ui:content-cancel">취소</button>
+        </div>
+      </div>`;
+  }
+
+  function renderContentModal() {
+    const modal = $('content-modal');
+    if (!modal || modal.classList.contains('hidden') || !content) return;
+    const locked = ceGameActive();
+    $('ce-tabs').innerHTML = ceTabsHTML();
+    $('ce-qty').innerHTML = ceQtyHTML();
+    $('ce-lockmsg').innerHTML = locked ? `<div class="ce-lock">⏹ <b>${esc(ceTabMeta(ce.game).label)}</b> 게임이 진행 중이에요. 게임 화면의 <b>[↺ 처음부터/초기화]</b>를 누른 뒤 편집해 주세요.</div>` : '';
+    $('ce-list').innerHTML = ceListHTML();
+    $('ce-editor').innerHTML = ce.editing !== -1 ? ceFormHTML() : '';
+    $('ce-foot').innerHTML = [
+      ce.editing === -1 ? `<button class="btn btn-mint ce-foot-btn" data-action="ui:content-add" ${locked ? 'disabled' : ''}>＋ 새 항목 추가</button>` : '',
+      `<button class="btn btn-ghost ce-foot-btn" data-action="ui:content-reset" ${locked ? 'disabled' : ''}>↺ 기본 문제로 초기화</button>`,
+      `<button class="btn btn-gold ce-foot-btn" data-action="ui:content-close">완료</button>`
+    ].join('');
+  }
+
+  function ceOpen(gameKey) {
+    if (!content) { PartyFX.toast('⚠️ 방에 연결된 뒤에 편집할 수 있어요', 'bad'); return; }
+    const curType = state && state.game && state.game.type;
+    const map = { teambuild: 'dice' };
+    let want = gameKey || (curType && (CE_TABS.some(t => t.key === curType) ? curType : map[curType])) || ce.game;
+    if (!CE_TABS.some(t => t.key === want)) want = 'ox';
+    ce.game = want;
+    ce.editing = -1; ce.error = ''; ce.form = {};
+    $('content-modal').classList.remove('hidden');
+    renderContentModal();
+  }
+
+  async function ceApplyQuantity(qty) {
+    if (!content) return;
+    const g = ce.game;
+    if (g === 'dice' || g === 'roulette') return;
+    qty = Math.floor(Number(qty));
+    if (!Number.isFinite(qty)) { renderContentModal(); return; }
+    qty = Math.max(ceMinQty(), Math.min(ceMaxQty(), qty));
+    return pushContent(g, g === 'cards' ? null : ceItems(), qty);
+  }
+
+  async function pushContent(game, items, quantity) {
+    const payload = { game };
+    if (game === 'dice') payload.items = content.dice.items;
+    else if (game !== 'cards') payload.items = items;
+    if (quantity != null) payload.quantity = quantity;
+    const r = await act('content:set', payload);
+    if (r && r.ok) {
+      if (r.content) content = r.content;
+      saveLocalContent();
+      renderContentModal();
+    }
+    return r;
+  }
+
+  async function ceApplyList(list) {
+    const g = ce.game;
+    let r;
+    if (g === 'dice') {
+      const items = {
+        penalty: (content.dice.items.penalty || []).slice(),
+        mission: (content.dice.items.mission || []).slice(),
+        cheers: (content.dice.items.cheers || []).slice()
+      };
+      items[ce.diceKind] = list;
+      r = await act('content:set', { game: 'dice', items });
+    } else if (g === 'roulette') {
+      r = await act('content:set', { game: 'roulette', items: list });
+    } else {
+      const q = Math.min(content[g].quantity || list.length, Math.max(1, list.length));
+      r = await act('content:set', { game: g, items: list, quantity: Math.max(1, q) });
+    }
+    if (r && r.ok) {
+      if (r.content) content = r.content;
+      ce.editing = -1; ce.error = ''; ce.form = {};
+      saveLocalContent();
+      renderContentModal();
+    } else if (r) {
+      ce.error = r.error || '적용하지 못했어요.';
+      renderContentModal();
+    }
+    return r;
+  }
+
+  async function ceSaveItem() {
+    if (!content || ceGameActive()) return;
+    const g = ce.game;
+    const form = ceReadForm();
+    for (const f of (CE_FIELDS[g] || [])) {
+      if (f.required && !String(form[f.key] || '').trim()) {
+        ce.form = form;
+        ce.error = f.label.replace(/\s*\(.*\)/, '') + ' 항목을 입력해 주세요.';
+        renderContentModal();
+        return;
+      }
+    }
+    const wasEdit = ce.editing >= 0;
+    const list = ceItems().slice();
+    let item;
+    if (g === 'roulette' || g === 'dice') item = String(form.label || '').trim();
+    else if (g === 'ox') {
+      item = { q: form.q, a: form.a, note: form.note };
+      if (String(form.timeSec || '').trim() !== '') item.timeSec = Number(form.timeSec);
+    } else if (g === 'choseong' || g === 'emoji') {
+      item = { category: form.category, prompt: form.prompt, answer: form.answer, accept: form.accept, hints: form.hints };
+    } else if (g === 'balance') {
+      item = { a: form.a, b: form.b };
+    } else if (g === 'charades') {
+      item = { word: form.word, cat: form.cat };
+    } else if (g === 'secret') {
+      item = { type: form.type, emoji: form.emoji, text: form.text };
+    }
+    if (ce.editing >= 0) list[ce.editing] = item; else list.push(item);
+    ce.form = form;
+    const r = await ceApplyList(list);
+    if (r && r.ok) PartyFX.toast(wasEdit ? '✏️ 항목을 수정했어요' : '➕ 항목을 추가했어요');
+  }
+
+  /* ---------- localStorage 자동 저장 · 방 시작/재접속 시 반영 ---------- */
+  function defaultClientContent() {
+    const d = DATA || {};
+    const ox = (d.OX_QUIZ || []).map(q => ({ q: q.q, a: q.a, note: q.note || '' }));
+    const choseong = (d.CHOSEONG_QUIZ || []).map(q => ({ category: q.category, prompt: q.prompt, answer: q.answer, accept: (q.accept || []).slice(), hints: (q.hints || []).slice() }));
+    const emoji = (d.EMOJI_QUIZ || []).map(q => ({ category: q.category, prompt: q.prompt, answer: q.answer, accept: (q.accept || []).slice(), hints: (q.hints || []).slice() }));
+    const balance = (d.BALANCE_QUIZ || []).map(q => ({ a: q.a, b: q.b }));
+    const charades = (d.CHARADES || []).map(c => ({ word: c.word, cat: c.cat }));
+    const secret = (d.SECRET_MISSIONS || []).map(m => ({ type: m.type, emoji: m.emoji, text: m.text }));
+    const dice = {
+      penalty: ((d.DICE || {}).penalty || []).slice(),
+      mission: ((d.DICE || {}).mission || []).slice(),
+      cheers: ((d.DICE || {}).cheers || []).slice()
+    };
+    return {
+      ox: { items: ox, quantity: ox.length },
+      choseong: { items: choseong, quantity: choseong.length },
+      emoji: { items: emoji, quantity: emoji.length },
+      balance: { items: balance, quantity: balance.length },
+      charades: { items: charades, quantity: charades.length },
+      secret: { items: secret, quantity: secret.length },
+      dice: { items: dice, quantity: dice.penalty.length },
+      cards: { quantity: 16 }
+    };
+  }
+  function isServerContentDefault(kind, srv) {
+    if (!srv) return false;
+    const def = defaultClientContent();
+    if (kind === 'roulette') {
+      const tpls = Object.values((DATA && DATA.ROULETTE_TEMPLATES) || {});
+      const cur = JSON.stringify(srv.items || []);
+      return tpls.some(t => JSON.stringify(t) === cur);
+    }
+    if (kind === 'cards') return srv.quantity === 16;
+    if (kind === 'dice') return JSON.stringify(def.dice.items) === JSON.stringify(srv.items);
+    return JSON.stringify(def[kind]) === JSON.stringify({ items: srv.items, quantity: srv.quantity });
+  }
+  function saveLocalContent() {
+    if (!content) return;
+    try { localStorage.setItem(LS_CONTENT_KEY, JSON.stringify(content)); } catch (e) { /* ignore */ }
+  }
+  function readLocalContent() {
+    try {
+      const c = JSON.parse(localStorage.getItem(LS_CONTENT_KEY) || 'null');
+      return c && typeof c === 'object' ? c : null;
+    } catch (e) { return null; }
+  }
+  function syncSavedContentToRoom(mode) {
+    if (!content) return;
+    const saved = readLocalContent();
+    if (!saved) return;
+    const jobs = [];
+    for (const t of CE_TABS) {
+      const kind = t.key;
+      const sv = saved[kind];
+      if (!sv) continue;
+      const srv = content[kind];
+      if (JSON.stringify(sv) === JSON.stringify(srv)) continue;
+      // 기존 방을 이어할 때는 서버에 이미 저장된 편집 내용을 우선 보존한다.
+      if (mode === 'resume' && !isServerContentDefault(kind, srv)) continue;
+      if (kind !== 'cards' && kind !== 'dice' && !Array.isArray(sv.items)) continue;
+      jobs.push({ kind, sv });
+    }
+    if (!jobs.length) { saveLocalContent(); return; }
+    (async () => {
+      for (const job of jobs) {
+        const payload = { game: job.kind };
+        if (job.kind === 'dice') payload.items = job.sv.items;
+        else if (job.kind === 'cards') payload.quantity = job.sv.quantity;
+        else {
+          payload.items = job.sv.items;
+          if (job.sv.quantity != null) payload.quantity = job.sv.quantity;
+        }
+        await act('content:set', payload);
+      }
+      saveLocalContent();
+    })();
+  }
 
   /* =================================================================
    *  공통 렌더링
@@ -377,10 +882,19 @@
 
   function renderControls() {
     const g = state.game || { type: null, phase: 'idle' };
-    const sig = controlsSignature(g) + '|' + (state.locked ? '1' : '0');
+    const sig = controlsSignature(g) + '|' + (state.locked ? '1' : '0') + '|' + contentSig();
     if (sig === controlsSig) return;
     controlsSig = sig;
     $('stage-controls').innerHTML = controlsHTML(g);
+  }
+
+  function contentSig() {
+    if (!content) return 'nc';
+    return CE_TABS.map(t => {
+      if (t.key === 'cards') return 'c' + content.cards.quantity;
+      if (t.key === 'dice') return 'd' + content.dice.items.penalty.length + '/' + content.dice.items.mission.length + '/' + content.dice.items.cheers.length;
+      return t.key + (content[t.key].quantity || 0) + ':' + (content[t.key].items || []).length;
+    }).join(',');
   }
 
   function controlsSignature(g) {
@@ -390,12 +904,13 @@
       case 'lucky': return [t, p, g.winnerCount, g.drawing ? 1 : 0].join('|');
       case 'roulette': return [t, p, g.spinning ? 1 : 0, g.items.length, g.result ? g.result.at : 0].join('|');
       case 'timer': return [t, p, g.targetSec].join('|');
-      case 'ox': return [t, p, g.qIndex, g.timeSec].join('|');
+      case 'ox': return [t, p, g.qIndex, g.timeSec, g.total].join('|');
       case 'choseong':
-      case 'emoji': return [t, p, g.qIndex, g.hintsShown, g.hintsTotal].join('|');
-      case 'balance': return [t, p, g.qIndex].join('|');
+      case 'emoji': return [t, p, g.qIndex, g.hintsShown, g.hintsTotal, g.total].join('|');
+      case 'balance': return [t, p, g.qIndex, g.total].join('|');
       case 'telepathy': return [t, p, g.round].join('|');
       case 'teambuild': return [t, p, state.teams.length].join('|');
+      case 'cards': return [t, p, g.total].join('|');
       default: return [t, p].join('|');
     }
   }
@@ -667,10 +1182,11 @@
         return `<label class="clabel">템플릿</label>
           <select id="ctl-roulette-tpl" class="select" data-change="roulette:template">${Object.keys(PRESET_LABELS).map(k => opt(k, '템플릿: ' + PRESET_LABELS[k], false)).join('')}</select>
           ${btn('🎡 룰렛 돌리기', 'roulette:spin', 'btn-gold btn-lg', null, g.spinning)}
-          ${btn('✏️ 항목 편집', 'ui:roulette-edit', 'btn-ghost')}
+          ${btn('📝 항목 편집 · 수량', 'ui:content-edit', 'btn-ghost', { game: 'roulette' })}
           ${btn('↺ 초기화', 'roulette:reset', 'btn-ghost')}`;
       case 'cards':
         return `${btn('🔄 다시 섞기', 'cards:deal', 'btn-gold btn-lg')}
+          ${btn('📝 카드 수량', 'ui:content-edit', 'btn-ghost', { game: 'cards' })}
           ${btn('↺ 초기화', 'cards:reset', 'btn-ghost')}
           ${btn('🎉 축하 폭죽', 'ui:celebrate', 'btn-ghost')}`;
       case 'speedtap':
@@ -698,7 +1214,7 @@
         return `<label class="clabel">제한시간</label>
           <select id="ctl-ox-time" class="select">${[10, 15, 20].map(n => opt(n, n + '초', n === 15)).join('')}</select>
           ${btns}
-          ${btn('✏️ 문제 추가', 'ui:ox-add', 'btn-ghost')}
+          ${btn('📝 문항 편집 · 수량', 'ui:content-edit', 'btn-ghost', { game: 'ox' })}
           ${btn('↺ 처음부터', 'ox:reset', 'btn-ghost')}`;
       }
       case 'choseong':
@@ -713,14 +1229,14 @@
         } else {
           btns += btn('▶ 문제 시작', 'text:start', 'btn-gold btn-lg');
         }
-        return `${btns}${btn('↺ 처음부터', 'text:reset', 'btn-ghost')}`;
+        return `${btns}${btn('📝 문항 편집 · 수량', 'ui:content-edit', 'btn-ghost', { game: t })}${btn('↺ 처음부터', 'text:reset', 'btn-ghost')}`;
       }
       case 'balance': {
         let btns = '';
         if (p === 'question') btns += btn('⏹ 결과 공개', 'balance:reveal', 'btn-coral btn-lg');
         else if (p === 'result') btns += btn('다음 문제 ▶', 'balance:next', 'btn-gold btn-lg');
         else btns += btn('▶ 문제 시작', 'balance:start', 'btn-gold btn-lg');
-        return `${btns}${btn('↺ 처음부터', 'balance:reset', 'btn-ghost')}`;
+        return `${btns}${btn('📝 문항 편집 · 수량', 'ui:content-edit', 'btn-ghost', { game: 'balance' })}${btn('↺ 처음부터', 'balance:reset', 'btn-ghost')}`;
       }
       case 'charades':
         if (p === 'running') {
@@ -731,10 +1247,11 @@
         return `<label class="clabel">제한시간</label>
           <select id="ctl-charades-dur" class="select">${[30, 60, 90].map(n => opt(n, n + '초', n === 60)).join('')}</select>
           ${btn('▶ 시작', 'charades:start', 'btn-gold btn-lg')}
+          ${btn('📝 제시어 편집 · 수량', 'ui:content-edit', 'btn-ghost', { game: 'charades' })}
           ${btn('↺ 초기화', 'charades:reset', 'btn-ghost')}`;
       case 'secret':
         if (p === 'active') return `${btn('👁 전체 공개', 'secret:revealAll', 'btn-coral btn-lg')}${btn('🔄 다시 배정', 'secret:assign', 'btn-ghost')}${btn('↺ 초기화', 'secret:reset', 'btn-ghost')}`;
-        return `${btn('🤫 비밀 미션 배정', 'secret:assign', 'btn-gold btn-lg')}${btn('↺ 초기화', 'secret:reset', 'btn-ghost')}`;
+        return `${btn('🤫 비밀 미션 배정', 'secret:assign', 'btn-gold btn-lg')}${btn('📝 미션 카드 편집 · 수량', 'ui:content-edit', 'btn-ghost', { game: 'secret' })}${btn('↺ 초기화', 'secret:reset', 'btn-ghost')}`;
       case 'telepathy':
         if (p === 'pick') return `${btn('🎯 동시 공개', 'telepathy:reveal', 'btn-gold btn-lg')}${btn('↺ 초기화', 'telepathy:reset', 'btn-ghost')}`;
         return `${btn('▶ 라운드 시작', 'telepathy:start', 'btn-gold btn-lg')}${btn('↺ 초기화', 'telepathy:reset', 'btn-ghost')}`;
@@ -745,9 +1262,10 @@
           ${btn('🪑 벌칙 주사위', 'teambuild:roll', 'btn-coral', { dice: 'penalty' })}
           ${btn('🎯 미션 주사위', 'teambuild:roll', 'btn-gold', { dice: 'mission' })}
           ${btn('🥂 건배사 주사위', 'teambuild:roll', 'btn-mint', { dice: 'cheers' })}
+          ${btn('📝 주사위 문항 편집', 'ui:content-edit', 'btn-ghost', { game: 'dice' })}
           ${btn('↺ 초기화', 'teambuild:reset', 'btn-ghost')}`;
       default:
-        return `<span class="clabel">아래 15개 게임 버튼 중 하나를 누르면 모든 참가자 폰이 즉시 그 게임으로 바뀝니다 · 참가자가 모이면 시작하세요!</span>${btn('🎉 축하 폭죽', 'ui:celebrate', 'btn-gold')}`;
+        return `<span class="clabel">아래 15개 게임 버튼 중 하나를 누르면 모든 참가자 폰이 즉시 그 게임으로 바뀝니다 · 참가자가 모이면 시작하세요!</span>${btn('📝 문항 편집 · 수량', 'ui:content-edit', 'btn-gold', { game: null })}${btn('🎉 축하 폭죽', 'ui:celebrate', 'btn-ghost')}`;
     }
   }
 
@@ -884,7 +1402,7 @@
     const saved = readSaved();
     if (saved && saved.code && saved.pin && !room) {
       socket.emit('host:resume', { code: saved.code, pin: saved.pin }, res => {
-        if (res && res.ok) applyRoomInfo(res);
+        if (res && res.ok) applyRoomInfo(res, 'resume');
         else {
           try { localStorage.removeItem(LS_KEY); } catch (e) { /* ignore */ }
           if (res && res.code === 'BAD_PIN') $('setup-err').textContent = '저장된 방의 PIN이 바뀌었어요. 방 코드와 PIN을 직접 입력해 주세요.';

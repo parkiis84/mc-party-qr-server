@@ -55,6 +55,7 @@
           <option value="company">회사·워크숍</option>
           <option value="yearend">송년회</option>
         </select>
+        <button id="content-btn" class="btn btn-ghost" data-action="ui:content-edit" data-payload='{"game":null}' title="문제·제시어·항목 편집 및 수량 설정">📝 문항 편집</button>
         <button id="qr-big-btn" class="btn btn-gold" data-action="ui:qr-modal">🔳 QR 크게 보기</button>
         <button id="lock-btn" class="btn btn-ghost" data-action="ui:lock-toggle">🔒 잠금</button>
         <button id="new-room-btn" class="btn btn-ghost" data-action="ui:new-room" title="새 방 만들기">✚ 새 방</button>
@@ -128,34 +129,22 @@
     </div>
   </div>
 
-  <!-- ===== 룰렛 항목 편집 모달 ===== -->
-  <div id="roulette-modal" class="modal hidden">
-    <div class="modal-close"><button class="btn btn-ghost btn-sm" data-action="ui:close-modal" data-payload='{"id":"roulette-modal"}'>✕ 닫기</button></div>
-    <div class="modal-box" style="width:min(94vw,520px)">
-      <h2 style="margin-bottom:4px">🎡 룰렛 항목 편집</h2>
-      <p class="muted" style="font-size:14px;margin-bottom:10px">한 줄에 항목 하나씩, 2~12개까지 넣어 주세요.</p>
-      <textarea id="roulette-items-input" class="textarea" rows="9"></textarea>
-      <button class="btn btn-gold btn-lg btn-block" style="margin-top:12px" data-action="ui:apply-roulette">적용하기</button>
-    </div>
-  </div>
-
-  <!-- ===== OX 문제 추가 모달 ===== -->
-  <div id="ox-modal" class="modal hidden">
-    <div class="modal-close"><button class="btn btn-ghost btn-sm" data-action="ui:close-modal" data-payload='{"id":"ox-modal"}'>✕ 닫기</button></div>
-    <div class="modal-box" style="width:min(94vw,520px)">
-      <h2 style="margin-bottom:4px">✏️ OX 문제 직접 추가</h2>
-      <p class="muted" style="font-size:14px;margin-bottom:10px">추가한 문제는 현재 방의 문제 목록 맨 끝에 붙습니다.</p>
-      <label class="clabel">문제</label>
-      <textarea id="ox-q-input" class="textarea" rows="3" placeholder="예: 우리 회사 점심 시간은 12시이다."></textarea>
-      <div class="row" style="margin-top:10px">
-        <div class="grow"><label class="clabel">정답</label>
-          <select id="ox-a-input" class="select"><option value="O">⭕ O</option><option value="X">❌ X</option></select>
-        </div>
-        <div class="grow"><label class="clabel">해설 (선택)</label>
-          <input id="ox-note-input" class="input" maxlength="120" placeholder="정답 공개 때 보여 줄 한 줄 해설">
-        </div>
+  <!-- ===== 문항 편집 · 수량 설정 모달 ===== -->
+  <div id="content-modal" class="modal hidden">
+    <div class="modal-close"><button class="btn btn-ghost btn-sm" data-action="ui:content-close">✕ 닫기</button></div>
+    <div class="modal-box content-box">
+      <div class="ce-head">
+        <h2>📝 문항 편집 · 수량 설정</h2>
+        <p class="muted">수정한 내용은 이 브라우저에 자동 저장되고 방에 바로 반영돼 참가자 폰에도 똑같이 표시돼요.</p>
       </div>
-      <button class="btn btn-gold btn-lg btn-block" style="margin-top:12px" data-action="ui:apply-ox-add">문제 추가</button>
+      <div id="ce-tabs" class="ce-tabs"></div>
+      <div id="ce-body">
+        <div id="ce-qty" class="ce-qty"></div>
+        <div id="ce-lockmsg"></div>
+        <div id="ce-list" class="ce-list"></div>
+        <div id="ce-editor" class="ce-editor"></div>
+      </div>
+      <div id="ce-foot" class="ce-foot"></div>
     </div>
   </div>
 

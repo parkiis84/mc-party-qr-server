@@ -55,7 +55,9 @@ function connect() {
     s.celebrates = [];
     s.booms = [];
     s.toasts = [];
+    s.contentUpdates = [];
     s.on('room:update', st => { s.state = st; });
+    s.on('content:update', c => { s.contentUpdates.push(c); });
     s.on('you:update', y => { s.you = y; });
     s.on('celebrate', ev => { s.celebrates.push(ev); });
     s.on('bomb:boom', ev => { s.booms.push(ev); });
@@ -631,6 +633,201 @@ async function main() {
     const roomInfo = JSON.parse((await httpGet('/api/rooms/' + code)).body.toString());
     ok(roomInfo.exists === true && roomInfo.participants === 2, '/api/rooms/:code shows 2 participants');
     console.log(`  ✓ 대기 화면 복귀 · /api/rooms/${code} → 참가자 ${roomInfo.participants}명`);
+
+    /* ================= 문항 편집 · 수량 설정 ================= */
+    section('22) 문항 편집 · 수량 설정 — 추가·수정·삭제 · 수량 조절 · 참가자 실시간 반영 · 서버 검증');
+
+    /* 22-1) host:resume 응답에 전체 콘텐츠 포함 · 기본값 확인 */
+    ok(goodResume.content && goodResume.content.ox.items.length === DATA.OX_QUIZ.length + 1 && goodResume.content.ox.quantity === goodResume.content.ox.items.length, 'resume response includes room content (ox: default 50 + 1 added earlier)');
+    ok(goodResume.content.charades.items.length === DATA.CHARADES.length && goodResume.content.choseong.quantity === DATA.CHOSEONG_QUIZ.length, 'default content for charades/choseong');
+    ok(goodResume.content.balance.items.length === DATA.BALANCE_QUIZ.length && goodResume.content.secret.items.length === DATA.SECRET_MISSIONS.length, 'default content for balance/secret');
+    ok(goodResume.content.cards.quantity === 16 && goodResume.content.dice.items.penalty.length === DATA.DICE.penalty.length, 'default content for cards/dice');
+
+    /* 22-2) OX: 커스텀 3문제 · 수량 3 → 3문제만 순환 */
+    const customOx = [
+      { q: '테스트 문제 하나: 오늘은 월요일이다.', a: 'O', note: '보너스 해설' },
+      { q: '테스트 문제 둘: 지구는 평평하다.', a: 'X', note: '' },
+      { q: '테스트 문제 셋: 불고기는 맛있다.', a: 'O', note: '당연', timeSec: 8 }
+    ];
+    res = await emitAck(host, 'host:action', { action: 'content:set', payload: { game: 'ox', items: customOx, quantity: 3 } });
+    ok(res.ok === true && res.game === 'ox' && res.content.ox.items.length === 3 && res.content.ox.quantity === 3, 'content:set ox 3 items / quantity 3');
+    ok(host.contentUpdates.length >= 1 && host.contentUpdates[host.contentUpdates.length - 1].ox.items.length === 3, 'host receives content:update');
+    ok(pA2.contentUpdates.length === 0, 'participants do not receive content:update (host-only)');
+    await emitAck(host, 'host:action', { action: 'game:select', payload: { type: 'ox' } });
+    await waitFor(() => pA2.state.game.type === 'ox' && pA2.state.game.total === 3, 'player sees ox total 3');
+    res = await emitAck(host, 'host:action', { action: 'ox:start', payload: {} });
+    ok(res.ok && res.qIndex === 0, 'ox:start index 0');
+    await waitFor(() => pA2.state.game.phase === 'question' && pA2.state.game.question && pA2.state.game.question.q === customOx[0].q, 'player sees custom OX q1');
+    ok(pA2.state.game.total === 3, 'player total = 3 while playing');
+    const lockedEdit = await emitAck(host, 'host:action', { action: 'content:set', payload: { game: 'ox', items: customOx.slice(0, 2), quantity: 2 } });
+    ok(lockedEdit.ok === false, 'content edit rejected while question is active');
+    const beforeOxScore = host.state.participants.find(p => p.id === pidA).score;
+    const ans1 = await emitAck(pA2, 'ox:answer', { ans: 'O' });
+    ok(ans1.ok === true, 'A answers O on custom q1');
+    await emitAck(host, 'host:action', { action: 'ox:reveal', payload: {} });
+    await waitFor(() => pA2.state.game.phase === 'result' && pA2.state.game.reveal, 'custom q1 reveal');
+    ok(pA2.state.game.reveal.answer === 'O' && pA2.state.game.reveal.note === '보너스 해설', 'custom answer + note revealed');
+    await waitFor(() => host.state.participants.find(p => p.id === pidA).score === beforeOxScore + 10, 'custom q1 correct → +10 score');
+    res = await emitAck(host, 'host:action', { action: 'ox:next', payload: { timeSec: 15 } });
+    ok(res.ok && res.qIndex === 1, 'ox:next → index 1');
+    await waitFor(() => pA2.state.game.phase === 'question' && pA2.state.game.question.q === customOx[1].q, 'player sees custom q2');
+    await emitAck(host, 'host:action', { action: 'ox:reveal', payload: {} });
+    res = await emitAck(host, 'host:action', { action: 'ox:next', payload: { timeSec: 15 } });
+    ok(res.ok && res.qIndex === 2, 'ox:next → index 2');
+    await waitFor(() => pA2.state.game.phase === 'question' && pA2.state.game.qIndex === 2, 'q3 live');
+    ok(pA2.state.game.timeSec === 8, 'per-question timeSec 8 overrides select 15');
+    ok(pA2.state.game.question.q === customOx[2].q, 'player sees custom q3');
+    await emitAck(host, 'host:action', { action: 'ox:reveal', payload: {} });
+    res = await emitAck(host, 'host:action', { action: 'ox:next', payload: { timeSec: 15 } });
+    ok(res.ok && res.qIndex === 0, 'after 3 questions wraps to 0 (quantity limit)');
+    await emitAck(host, 'host:action', { action: 'ox:reset', payload: {} });
+    await waitFor(() => pA2.state.game.phase === 'idle', 'ox reset');
+
+    /* 22-3) 문항 수정 · 추가 · 삭제 + 수량 보정 */
+    const editedOx = [
+      { q: customOx[0].q, a: 'O', note: '보너스 해설' },
+      { q: '수정된 두 번째 문제', a: 'O', note: '수정 해설' },
+      { q: '새로 추가한 세 번째 문제', a: 'X', note: '' }
+    ];
+    res = await emitAck(host, 'host:action', { action: 'content:set', payload: { game: 'ox', items: editedOx, quantity: 2 } });
+    ok(res.ok && res.content.ox.quantity === 2 && res.content.ox.items[1].q === '수정된 두 번째 문제' && res.content.ox.items.length === 3, 'edit + add item');
+    await waitFor(() => pA2.state.game.total === 2, 'player total updated to 2 live');
+    res = await emitAck(host, 'host:action', { action: 'content:set', payload: { game: 'ox', items: editedOx.slice(0, 2), quantity: 99 } });
+    ok(res.ok && res.content.ox.items.length === 2 && res.content.ox.quantity === 2, 'delete item + quantity 99 clamped to 2');
+    await waitFor(() => pA2.state.game.total === 2, 'player total 2 after delete');
+    res = await emitAck(host, 'host:action', { action: 'content:set', payload: { game: 'ox', items: editedOx.slice(0, 1), quantity: 3 } });
+    ok(res.ok && res.content.ox.items.length === 1 && res.content.ox.quantity === 1, 'delete down to 1 → quantity clamped to 1');
+    await waitFor(() => pA2.state.game.total === 1, 'player total 1');
+
+    /* 22-4) 서버 검증 — 빈 문항 · 잘못된 정답 · 개수 제한 · 긴 문자열/XSS · 수량 하한 · 알 수 없는 게임 */
+    const badEmpty = await emitAck(host, 'host:action', { action: 'content:set', payload: { game: 'ox', items: [{ q: '   ', a: 'O' }] } });
+    ok(badEmpty.ok === false, 'empty question rejected');
+    const badAns = await emitAck(host, 'host:action', { action: 'content:set', payload: { game: 'ox', items: [{ q: '정답 이상', a: 'Y' }] } });
+    ok(badAns.ok === false, 'invalid answer Y rejected');
+    const badArr = await emitAck(host, 'host:action', { action: 'content:set', payload: { game: 'ox', items: [] } });
+    ok(badArr.ok === false, 'empty list rejected');
+    const tooMany = Array.from({ length: 101 }, (_, i) => ({ q: '문제 ' + i, a: 'O' }));
+    const badMany = await emitAck(host, 'host:action', { action: 'content:set', payload: { game: 'ox', items: tooMany } });
+    ok(badMany.ok === false, 'more than 100 questions rejected');
+    const badKind = await emitAck(host, 'host:action', { action: 'content:set', payload: { game: 'hack', items: [{ q: 'x', a: 'O' }] } });
+    ok(badKind.ok === false, 'unknown game rejected');
+    ok(host.state.game.total === 1, 'rejected edits did not change room content');
+    const xss = '<img src=x onerror=alert(1)>' + 'A'.repeat(200);
+    res = await emitAck(host, 'host:action', { action: 'content:set', payload: { game: 'ox', items: [{ q: xss, a: 'X', note: '<script>alert(1)</script>' }], quantity: 1 } });
+    ok(res.ok && res.content.ox.items[0].q.startsWith('<img src=x onerror=alert(1)>') && res.content.ox.items[0].q.length === 120, 'long/XSS text kept as plain text (truncated to 120)');
+    ok(res.content.ox.items[0].note === '<script>alert(1)</script>', 'note stored as plain text for esc() rendering');
+    const badQty = await emitAck(host, 'host:action', { action: 'content:set', payload: { game: 'ox', items: [{ q: '한 문제', a: 'X' }], quantity: 0 } });
+    ok(badQty.ok && badQty.content.ox.quantity === 1, 'quantity 0 clamped to 1');
+
+    /* 22-5) 초성 — 커스텀 문제·힌트·추가 정답 */
+    const customChoseong = [{ category: '테스트', prompt: 'ㅌㅅㅌ', answer: '테스트', accept: ['테스트퀴즈'], hints: ['첫 번째 힌트', '두 번째 힌트'] }];
+    res = await emitAck(host, 'host:action', { action: 'content:set', payload: { game: 'choseong', items: customChoseong, quantity: 1 } });
+    ok(res.ok && res.content.choseong.items[0].accept[0] === '테스트퀴즈' && res.content.choseong.items[0].hints.length === 2, 'choseong content set');
+    await emitAck(host, 'host:action', { action: 'game:select', payload: { type: 'choseong' } });
+    await waitFor(() => pA2.state.game.type === 'choseong' && pA2.state.game.total === 1, 'choseong total 1 on players');
+    res = await emitAck(host, 'host:action', { action: 'text:start', payload: {} });
+    ok(res.ok && res.qIndex === 0, 'choseong start index 0');
+    await waitFor(() => pA2.state.game.phase === 'question' && pA2.state.game.prompt === 'ㅌㅅㅌ' && pA2.state.game.category === '테스트', 'player sees custom choseong prompt');
+    ok(pA2.state.game.hintsTotal === 2, 'custom hints total 2');
+    await emitAck(host, 'host:action', { action: 'text:hint', payload: {} });
+    await waitFor(() => pA2.state.game.hintsShown === 1 && pA2.state.game.hints[0] === '첫 번째 힌트', 'custom hint 1 shown');
+    const tAns = await emitAck(pA2, 'text:answer', { text: '테스트퀴즈' });
+    ok(tAns.ok === true && tAns.correct === true && tAns.pts === 15, 'alternate accept answer correct +15');
+    await emitAck(host, 'host:action', { action: 'text:reset', payload: {} });
+
+    /* 22-6) 이모지 */
+    res = await emitAck(host, 'host:action', { action: 'content:set', payload: { game: 'emoji', items: [{ category: '테스트', prompt: '🎉🔥', answer: '파티', hints: ['힌트'] }], quantity: 1 } });
+    ok(res.ok, 'emoji content set');
+    await emitAck(host, 'host:action', { action: 'game:select', payload: { type: 'emoji' } });
+    await waitFor(() => pA2.state.game.type === 'emoji' && pA2.state.game.total === 1, 'emoji total 1 on players');
+    await emitAck(host, 'host:action', { action: 'text:start', payload: {} });
+    await waitFor(() => pA2.state.game.phase === 'question' && pA2.state.game.prompt === '🎉🔥' && pA2.state.game.category === '테스트', 'player sees custom emoji prompt');
+    await emitAck(host, 'host:action', { action: 'text:reset', payload: {} });
+
+    /* 22-7) 밸런스 */
+    res = await emitAck(host, 'host:action', { action: 'content:set', payload: { game: 'balance', items: [{ a: '커피', b: '차' }, { a: '산', b: '바다' }], quantity: 2 } });
+    ok(res.ok && res.content.balance.quantity === 2, 'balance content set 2');
+    await emitAck(host, 'host:action', { action: 'game:select', payload: { type: 'balance' } });
+    await waitFor(() => pA2.state.game.type === 'balance' && pA2.state.game.total === 2, 'balance total 2 on players');
+    res = await emitAck(host, 'host:action', { action: 'balance:start', payload: {} });
+    ok(res.ok && res.qIndex === 0, 'balance start index 0');
+    await waitFor(() => pA2.state.game.phase === 'question' && pA2.state.game.question && pA2.state.game.question.a === '커피' && pA2.state.game.question.b === '차', 'player sees custom balance A/B');
+    const bv = await emitAck(pA2, 'balance:vote', { choice: 'B' });
+    ok(bv.ok === true, 'vote works on custom balance');
+    await emitAck(host, 'host:action', { action: 'balance:reveal', payload: {} });
+    await waitFor(() => pA2.state.game.phase === 'result' && pA2.state.game.counts && pA2.state.game.counts.B === 1, 'custom balance reveal counts');
+    await emitAck(host, 'host:action', { action: 'balance:reset', payload: {} });
+
+    /* 22-8) 몸으로 말해요 */
+    res = await emitAck(host, 'host:action', { action: 'content:set', payload: { game: 'charades', items: [{ word: '테스트제시어1', cat: '테스트' }, { word: '테스트제시어2', cat: '테스트' }], quantity: 2 } });
+    ok(res.ok && res.content.charades.quantity === 2, 'charades content set 2');
+    await emitAck(host, 'host:action', { action: 'game:select', payload: { type: 'charades' } });
+    await waitFor(() => pA2.state.game.type === 'charades', 'charades selected');
+    res = await emitAck(host, 'host:action', { action: 'charades:start', payload: { durationSec: 30 } });
+    ok(res.ok, 'charades start with custom words');
+    await waitFor(() => pA2.state.game.phase === 'running' && pA2.state.game.word && pA2.state.game.word.indexOf('테스트제시어') === 0, 'player sees custom charades word');
+    const w1 = pA2.state.game.word;
+    await emitAck(host, 'host:action', { action: 'charades:correct', payload: {} });
+    await waitFor(() => pA2.state.game.word && pA2.state.game.word !== w1 && pA2.state.game.word.indexOf('테스트제시어') === 0, 'advances to the other custom word');
+    await emitAck(host, 'host:action', { action: 'charades:end', payload: {} });
+    await emitAck(host, 'host:action', { action: 'charades:reset', payload: {} });
+
+    /* 22-9) 금기어·비밀 미션 */
+    res = await emitAck(host, 'host:action', { action: 'content:set', payload: { game: 'secret', items: [{ type: '미션', emoji: '🎯', text: '커스텀 미션: 큰 소리로 웃기' }], quantity: 1 } });
+    ok(res.ok, 'secret content set');
+    await emitAck(host, 'host:action', { action: 'game:select', payload: { type: 'secret' } });
+    await waitFor(() => pA2.state.game.type === 'secret', 'secret selected');
+    res = await emitAck(host, 'host:action', { action: 'secret:assign', payload: {} });
+    ok(res.ok, 'secret assign with custom card');
+    await waitFor(() => pA2.you && pA2.you.secret && pA2.you.secret.text === '커스텀 미션: 큰 소리로 웃기', 'player receives custom secret mission');
+    ok(pA2.you.secret.emoji === '🎯' && pA2.you.secret.type === '미션', 'custom mission fields');
+    await emitAck(host, 'host:action', { action: 'secret:reset', payload: {} });
+
+    /* 22-10) 황금 룰렛 */
+    await emitAck(host, 'host:action', { action: 'game:select', payload: { type: 'roulette' } });
+    res = await emitAck(host, 'host:action', { action: 'content:set', payload: { game: 'roulette', items: ['커스텀1', '커스텀2', '커스텀3'] } });
+    ok(res.ok && res.content.roulette.items.length === 3 && res.content.roulette.quantity === 3, 'roulette content set 3');
+    await waitFor(() => pA2.state.game.items.length === 3 && pA2.state.game.items[0] === '커스텀1', 'player roulette items updated live');
+    const oneItem = await emitAck(host, 'host:action', { action: 'content:set', payload: { game: 'roulette', items: ['하나'] } });
+    ok(oneItem.ok === false, 'roulette needs at least 2 items');
+
+    /* 22-11) 팀 빌딩 주사위 (벌칙·미션·건배사) */
+    res = await emitAck(host, 'host:action', { action: 'content:set', payload: { game: 'dice', items: { penalty: ['커스텀 벌칙 하나'], mission: ['커스텀 미션 하나'], cheers: ['커스텀 건배사'] } } });
+    ok(res.ok && res.content.dice.items.penalty[0] === '커스텀 벌칙 하나', 'dice content set');
+    await emitAck(host, 'host:action', { action: 'game:select', payload: { type: 'teambuild' } });
+    await waitFor(() => pA2.state.game.type === 'teambuild', 'teambuild selected');
+    res = await emitAck(host, 'host:action', { action: 'teambuild:roll', payload: { dice: 'penalty' } });
+    ok(res.ok && res.item === '커스텀 벌칙 하나', 'dice roll uses custom penalty item');
+    await waitFor(() => pA2.state.game.dice && pA2.state.game.dice.item === '커스텀 벌칙 하나', 'player sees custom dice result');
+    const emptyDice = await emitAck(host, 'host:action', { action: 'content:set', payload: { game: 'dice', items: { penalty: [], mission: ['a'], cheers: ['b'] } } });
+    ok(emptyDice.ok === false, 'empty dice list rejected');
+
+    /* 22-12) 카드 장 수 */
+    await emitAck(host, 'host:action', { action: 'game:select', payload: { type: 'cards' } });
+    res = await emitAck(host, 'host:action', { action: 'content:set', payload: { game: 'cards', quantity: 8 } });
+    ok(res.ok && res.content.cards.quantity === 8, 'cards quantity 8');
+    await waitFor(() => pA2.state.game.total === 8 && pA2.state.game.cards.length === 8, 'player card board 8 cards');
+    const clampCards = await emitAck(host, 'host:action', { action: 'content:set', payload: { game: 'cards', quantity: 99 } });
+    ok(clampCards.ok && clampCards.content.cards.quantity === 24, 'cards quantity clamped to 24');
+    await emitAck(host, 'host:action', { action: 'content:set', payload: { game: 'cards', quantity: 16 } });
+
+    /* 22-13) 기본 문제로 초기화 · PIN 잠금 중 편집 차단 */
+    res = await emitAck(host, 'host:action', { action: 'content:reset', payload: { game: 'ox' } });
+    ok(res.ok && res.content.ox.items.length === DATA.OX_QUIZ.length && res.content.ox.quantity === DATA.OX_QUIZ.length && res.content.ox.items[0].q === DATA.OX_QUIZ[0].q, 'content:reset ox restores defaults');
+    await emitAck(host, 'host:action', { action: 'game:select', payload: { type: 'ox' } });
+    await waitFor(() => pA2.state.game.total === DATA.OX_QUIZ.length, 'player sees restored default ox total');
+    await emitAck(host, 'host:action', { action: 'host:lock', payload: {} });
+    const lockedContent = await emitAck(host, 'host:action', { action: 'content:set', payload: { game: 'ox', items: [{ q: '잠금 중 편집', a: 'O' }] } });
+    ok(lockedContent.ok === false && lockedContent.locked === true, 'content:set blocked while PIN locked');
+    await emitAck(host, 'host:action', { action: 'host:unlock', payload: { pin: '2468' } });
+    await waitFor(() => pA2.state.locked === false, 'unlocked again');
+    const resetChoseong = await emitAck(host, 'host:action', { action: 'content:reset', payload: { game: 'choseong' } });
+    ok(resetChoseong.ok && resetChoseong.content.choseong.items.length === DATA.CHOSEONG_QUIZ.length && resetChoseong.content.choseong.quantity === DATA.CHOSEONG_QUIZ.length, 'content:reset choseong restores defaults');
+    const resetEmoji = await emitAck(host, 'host:action', { action: 'content:reset', payload: { game: 'emoji' } });
+    ok(resetEmoji.ok && resetEmoji.content.emoji.items.length === DATA.EMOJI_QUIZ.length, 'content:reset emoji restores defaults');
+    const resetBalance = await emitAck(host, 'host:action', { action: 'content:reset', payload: { game: 'balance' } });
+    ok(resetBalance.ok && resetBalance.content.balance.items.length === DATA.BALANCE_QUIZ.length, 'content:reset balance restores defaults');
+    console.log('  ✓ OX 3문제만 진행 → 수정·추가·삭제·수량 보정 & 서버 검증(빈 문항·정답·100개 제한·XSS 텍스트·수량 0→1) · 초성·이모지·밸런스·몸으로말해요·비밀미션·룰렛·주사위·카드 커스텀 반영 · 초기화 · 잠금 차단 OK');
 
     console.log('\n==============================================================');
     console.log(` ✅ 전체 통과: ${passed}개 검증 · 실패 0건`);

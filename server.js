@@ -63,6 +63,256 @@ function isCorrectText(raw, q) {
 }
 
 /* ------------------------------------------------------------------ */
+/*  문항 콘텐츠 편집 (진행자 직접 추가·수정·삭제 · 수량 조절)          */
+/*  · 방마다 room.content 에 문제 목록과 진행 수량을 따로 보관한다.     */
+/*  · 모든 입력은 서버에서 길이·개수·정답 형식을 검증해 정제한다.       */
+/*    (XSS 대비: 원문은 그대로 두고 화면 렌더링 시 esc() 로만 출력)     */
+/* ------------------------------------------------------------------ */
+const CONTENT_KINDS = ['ox', 'choseong', 'emoji', 'balance', 'charades', 'secret', 'roulette', 'dice', 'cards'];
+const CONTENT_LIMITS = {
+  ox: { min: 1, max: 100 },
+  choseong: { min: 1, max: 100 },
+  emoji: { min: 1, max: 100 },
+  balance: { min: 1, max: 100 },
+  charades: { min: 1, max: 120 },
+  secret: { min: 1, max: 100 },
+  roulette: { min: 2, max: 12 },
+  dice: { min: 1, max: 60 },
+  cards: { min: 4, max: 24 }
+};
+
+function defaultRouletteItems(preset) {
+  return (DATA.ROULETTE_TEMPLATES[preset] || DATA.ROULETTE_TEMPLATES.all).slice();
+}
+function defaultContent(preset) {
+  const ox = DATA.OX_QUIZ.map(q => ({ q: q.q, a: q.a, note: q.note || '' }));
+  const choseong = DATA.CHOSEONG_QUIZ.map(q => ({
+    category: q.category, prompt: q.prompt, answer: q.answer,
+    accept: (q.accept || []).slice(), hints: (q.hints || []).slice()
+  }));
+  const emoji = DATA.EMOJI_QUIZ.map(q => ({
+    category: q.category, prompt: q.prompt, answer: q.answer,
+    accept: (q.accept || []).slice(), hints: (q.hints || []).slice()
+  }));
+  const balance = DATA.BALANCE_QUIZ.map(q => ({ a: q.a, b: q.b }));
+  const charades = DATA.CHARADES.map(c => ({ word: c.word, cat: c.cat }));
+  const secret = DATA.SECRET_MISSIONS.map(m => ({ type: m.type, emoji: m.emoji, text: m.text }));
+  const roulette = defaultRouletteItems(preset);
+  const dice = {
+    penalty: DATA.DICE.penalty.slice(),
+    mission: DATA.DICE.mission.slice(),
+    cheers: DATA.DICE.cheers.slice()
+  };
+  return {
+    ox: { items: ox, quantity: ox.length },
+    choseong: { items: choseong, quantity: choseong.length },
+    emoji: { items: emoji, quantity: emoji.length },
+    balance: { items: balance, quantity: balance.length },
+    charades: { items: charades, quantity: charades.length },
+    secret: { items: secret, quantity: secret.length },
+    roulette: { items: roulette, quantity: roulette.length },
+    dice: { items: dice, quantity: dice.penalty.length },
+    cards: { quantity: 16 }
+  };
+}
+
+/* 진행자에게만 보내는 콘텐츠 전체 보기 (참가자 broadcast에는 넣지 않는다) */
+function contentView(room) {
+  const out = {};
+  for (const kind of CONTENT_KINDS) {
+    const c = room.content[kind];
+    if (kind === 'dice') {
+      out.dice = {
+        items: {
+          penalty: c.items.penalty.slice(),
+          mission: c.items.mission.slice(),
+          cheers: c.items.cheers.slice()
+        },
+        quantity: c.items.penalty.length
+      };
+    } else if (kind === 'cards') {
+      out.cards = { quantity: c.quantity };
+    } else {
+      out[kind] = {
+        items: c.items.map(it => {
+          if (typeof it === 'string') return it;
+          const o = { ...it };
+          if (Array.isArray(it.accept)) o.accept = it.accept.slice();
+          if (Array.isArray(it.hints)) o.hints = it.hints.slice();
+          return o;
+        }),
+        quantity: contentCount(room, kind)
+      };
+    }
+  }
+  return out;
+}
+
+/* 실제 진행할 문항 수 (수량은 1 ~ 목록 길이로 제한) */
+function contentCount(room, kind) {
+  const c = room.content && room.content[kind];
+  if (!c) return 0;
+  if (kind === 'cards') return clampInt(c.quantity, CONTENT_LIMITS.cards.min, CONTENT_LIMITS.cards.max, 16);
+  if (kind === 'dice') return (c.items.penalty.length + c.items.mission.length + c.items.cheers.length) || 0;
+  const len = c.items.length;
+  if (!len) return 0;
+  return Math.max(1, Math.min(clampInt(c.quantity, 1, len, len), len));
+}
+/* 수량만큼 잘라낸 실제 진행 목록 */
+function contentSlice(room, kind) {
+  return room.content[kind].items.slice(0, contentCount(room, kind));
+}
+
+function sanitizeContentItem(kind, raw) {
+  if (kind === 'roulette' || kind === 'dice') {
+    const src = typeof raw === 'string' ? raw : (raw && typeof raw === 'object' ? (raw.label != null ? raw.label : (raw.text != null ? raw.text : raw.value)) : '');
+    const text = cleanText(src, kind === 'roulette' ? 24 : 40);
+    if (!text) return { error: '내용을 입력해 주세요.' };
+    return { item: text };
+  }
+  const r = raw && typeof raw === 'object' ? raw : {};
+  if (kind === 'ox') {
+    const q = cleanText(r.q, 120);
+    if (!q) return { error: '문제 내용을 입력해 주세요.' };
+    const a = String(r.a == null ? '' : r.a).trim().toUpperCase();
+    if (a !== 'O' && a !== 'X') return { error: '정답은 O 또는 X로 골라 주세요.' };
+    const item = { q, a, note: cleanText(r.note, 120) };
+    if (r.timeSec !== '' && r.timeSec != null) {
+      const t = Number(r.timeSec);
+      if (Number.isFinite(t) && t > 0) item.timeSec = clampInt(t, 5, 60, 15);
+    }
+    return { item };
+  }
+  if (kind === 'choseong' || kind === 'emoji') {
+    const prompt = cleanText(r.prompt, 24);
+    if (!prompt) return { error: (kind === 'choseong' ? '초성·제시어' : '이모지') + '를 입력해 주세요.' };
+    const answer = cleanText(r.answer, 30);
+    if (!answer) return { error: '정답을 입력해 주세요.' };
+    const category = cleanText(r.category, 12) || (kind === 'choseong' ? '초성 단어' : '기타');
+    const rawAcc = Array.isArray(r.accept) ? r.accept : String(r.accept == null ? '' : r.accept).split(/[,，/\n]/);
+    const accept = [];
+    for (const x of rawAcc) {
+      const s = cleanText(x, 30);
+      if (s && s !== answer && !accept.includes(s) && accept.length < 6) accept.push(s);
+    }
+    const rawHints = Array.isArray(r.hints) ? r.hints : String(r.hints == null ? '' : r.hints).split(/\n/);
+    const hints = [];
+    for (const x of rawHints) {
+      const s = cleanText(x, 60);
+      if (s && hints.length < 5) hints.push(s);
+    }
+    return { item: { category, prompt, answer, accept, hints } };
+  }
+  if (kind === 'balance') {
+    const a = cleanText(r.a, 40);
+    const b = cleanText(r.b, 40);
+    if (!a || !b) return { error: 'A와 B 선택지를 모두 입력해 주세요.' };
+    return { item: { a, b } };
+  }
+  if (kind === 'charades') {
+    const word = cleanText(r.word, 20);
+    if (!word) return { error: '제시어를 입력해 주세요.' };
+    return { item: { word, cat: cleanText(r.cat, 12) || '기타' } };
+  }
+  if (kind === 'secret') {
+    const text = cleanText(r.text, 120);
+    if (!text) return { error: '미션 문구를 입력해 주세요.' };
+    const type = r.type === '금기어' ? '금기어' : '미션';
+    const emoji = cleanText(r.emoji, 4) || (type === '금기어' ? '🤐' : '🎭');
+    return { item: { type, emoji, text } };
+  }
+  return { error: '지원하지 않는 게임이에요.' };
+}
+
+function sanitizeDiceItems(raw) {
+  const r = raw && typeof raw === 'object' ? raw : {};
+  const out = {};
+  const max = CONTENT_LIMITS.dice.max;
+  for (const kind of DICE_KINDS) {
+    const src = Array.isArray(r[kind]) ? r[kind] : (typeof r[kind] === 'string' ? r[kind].split(/\n/) : null);
+    if (!src) return { error: '주사위 항목이 올바르지 않아요.' };
+    const list = [];
+    for (const x of src) {
+      const s = cleanText(typeof x === 'string' ? x : '', 40);
+      if (s && list.length < max) list.push(s);
+    }
+    if (list.length < CONTENT_LIMITS.dice.min) return { error: '주사위 항목은 종류마다 최소 1개 필요해요.' };
+    out[kind] = list;
+  }
+  return { items: out };
+}
+
+/* 현재 게임이 진행 중이면 문항 편집을 막는다 (진행 중 문제가 바뀌지 않도록) */
+function isContentLocked(room, kind) {
+  const g = room.game;
+  if (!g || g.type !== kind) return false;
+  if (kind === 'cards') return false;
+  if (kind === 'roulette') return !!g.spinning || g.phase === 'spinning';
+  return g.phase !== 'idle';
+}
+
+function afterContentChange(room, kind) {
+  if (room.cursors && Object.prototype.hasOwnProperty.call(room.cursors, kind)) room.cursors[kind] = 0;
+  const g = room.game;
+  if (g && g.type === kind) {
+    if (kind === 'charades' && g.phase !== 'running') {
+      clearRoomTimers(room);
+      room.game = initGame(room, 'charades');
+    } else if (kind === 'cards') {
+      clearRoomTimers(room);
+      dealCards(room, g, contentCount(room, 'cards'));
+    } else if (kind === 'roulette' && !g.spinning) {
+      g.items = room.content.roulette.items.slice();
+      g.phase = 'idle';
+      g.result = null;
+    } else if (g.phase === 'idle') {
+      room.game = initGame(room, kind);
+    }
+  }
+  room.lastActiveAt = Date.now();
+  broadcast(room);
+  if (room.hostSocketIds.size) io.to('host:' + room.code).emit('content:update', contentView(room));
+}
+
+function applyContentEdit(room, kind, payload) {
+  payload = payload && typeof payload === 'object' ? payload : {};
+  const lim = CONTENT_LIMITS[kind];
+  if (!lim) return { ok: false, error: '알 수 없는 게임이에요.' };
+  if (isContentLocked(room, kind)) return { ok: false, error: '게임이 진행 중일 때는 문항을 바꿀 수 없어요. 초기화 후 대기 상태에서 다시 시도해 주세요.' };
+  const c = room.content[kind];
+  if (kind === 'cards') {
+    c.quantity = clampInt(payload.quantity, lim.min, lim.max, c.quantity);
+  } else if (kind === 'dice') {
+    const r = sanitizeDiceItems(payload.items);
+    if (r.error) return { ok: false, error: r.error };
+    c.items = r.items;
+    c.quantity = r.items.penalty.length;
+  } else {
+    if (!Array.isArray(payload.items)) return { ok: false, error: '항목 목록이 필요해요.' };
+    if (payload.items.length < lim.min) return { ok: false, error: '항목은 최소 ' + lim.min + '개 필요해요.' };
+    if (payload.items.length > lim.max) return { ok: false, error: '항목은 최대 ' + lim.max + '개까지 넣을 수 있어요.' };
+    const items = [];
+    for (let i = 0; i < payload.items.length; i++) {
+      const r = sanitizeContentItem(kind, payload.items[i]);
+      if (r.error) return { ok: false, error: (i + 1) + '번 항목: ' + r.error };
+      items.push(r.item);
+    }
+    c.items = items;
+    c.quantity = clampInt(payload.quantity, 1, items.length, items.length);
+  }
+  afterContentChange(room, kind);
+  return { ok: true };
+}
+
+function resetContent(room, kind) {
+  if (!CONTENT_KINDS.includes(kind)) return { ok: false, error: '알 수 없는 게임이에요.' };
+  if (isContentLocked(room, kind)) return { ok: false, error: '게임이 진행 중일 때는 초기화할 수 없어요. 먼저 초기화해 주세요.' };
+  room.content[kind] = defaultContent(room.preset)[kind];
+  afterContentChange(room, kind);
+  return { ok: true };
+}
+
+/* ------------------------------------------------------------------ */
 /*  Express 앱 · HTTP                                                  */
 /* ------------------------------------------------------------------ */
 const app = express();
@@ -184,10 +434,12 @@ function makeCode() {
 
 function createRoom(pin, preset) {
   const code = makeCode();
+  const presetKey = PRESET_KEYS.includes(preset) ? preset : 'all';
+  const content = defaultContent(presetKey);
   const room = {
     code,
     hostPin: pin || DEFAULT_HOST_PIN,
-    preset: PRESET_KEYS.includes(preset) ? preset : 'all',
+    preset: presetKey,
     createdAt: Date.now(),
     lastActiveAt: Date.now(),
     hostSocketIds: new Set(),
@@ -201,9 +453,7 @@ function createRoom(pin, preset) {
     throttleHostOnly: false,
     joinUrl: '',
     qrDataUrl: '',
-    oxQuestions: DATA.OX_QUIZ.map(q => ({ ...q })),
-    choseongQuestions: DATA.CHOSEONG_QUIZ.map(q => ({ ...q, hints: (q.hints || []).slice() })),
-    emojiQuestions: DATA.EMOJI_QUIZ.map(q => ({ ...q, hints: (q.hints || []).slice() })),
+    content,
     cursors: { ox: 0, choseong: 0, emoji: 0, balance: 0 },
     secrets: {}
   };
@@ -324,14 +574,14 @@ function publicGame(room) {
         passCount: g.passCount, boomHolderId: g.boomHolderId, boomHolderName: g.boomHolderName
       };
     case 'ox': {
-      const q = g.qIndex >= 0 ? room.oxQuestions[g.qIndex] : null;
+      const q = g.qIndex >= 0 ? room.content.ox.items[g.qIndex] : null;
       const isResult = g.phase === 'result';
       const answers = {};
       for (const [pid, a] of Object.entries(g.answers)) {
         answers[pid] = { ans: a.ans, ok: isResult && q ? a.ans === q.a : undefined };
       }
       return {
-        type: 'ox', phase: g.phase, qIndex: g.qIndex, total: room.oxQuestions.length,
+        type: 'ox', phase: g.phase, qIndex: g.qIndex, total: contentCount(room, 'ox'),
         question: q ? { q: q.q } : null,
         startAt: g.startAt, endAt: g.endAt, timeSec: g.timeSec,
         counts: g.counts, answeredCount: Object.keys(g.answers).length, answers,
@@ -344,10 +594,10 @@ function publicGame(room) {
     }
     case 'choseong':
     case 'emoji': {
-      const list = g.type === 'choseong' ? room.choseongQuestions : room.emojiQuestions;
+      const list = g.type === 'choseong' ? room.content.choseong.items : room.content.emoji.items;
       const q = g.qIndex >= 0 ? list[g.qIndex] : null;
       return {
-        type: g.type, phase: g.phase, qIndex: g.qIndex, total: list.length,
+        type: g.type, phase: g.phase, qIndex: g.qIndex, total: contentCount(room, g.type),
         category: q ? q.category : null,
         prompt: q ? q.prompt : null,
         hints: q ? (q.hints || []).slice(0, g.hintsShown) : [],
@@ -361,7 +611,7 @@ function publicGame(room) {
       };
     }
     case 'balance': {
-      const q = g.qIndex >= 0 ? DATA.BALANCE_QUIZ[g.qIndex] : null;
+      const q = g.qIndex >= 0 ? room.content.balance.items[g.qIndex] : null;
       const isResult = g.phase === 'result';
       const votes = {};
       if (isResult) {
@@ -370,7 +620,7 @@ function publicGame(room) {
         }
       }
       return {
-        type: 'balance', phase: g.phase, qIndex: g.qIndex, total: DATA.BALANCE_QUIZ.length,
+        type: 'balance', phase: g.phase, qIndex: g.qIndex, total: contentCount(room, 'balance'),
         question: q ? { a: q.a, b: q.b } : null,
         votedCount: Object.keys(g.votes).length, totalVoters: conn.length,
         counts: g.counts, votes: isResult ? votes : undefined
@@ -534,11 +784,10 @@ function initGame(room, type) {
     case 'lucky':
       return { type: 'lucky', phase: 'idle', round: 0, drawing: false, rollEndAt: 0, winnerCount: 1, winners: [], pendingWinners: [], lastWinners: [], eligibleCount: 0 };
     case 'roulette': {
-      const tpl = DATA.ROULETTE_TEMPLATES[room.preset] || DATA.ROULETTE_TEMPLATES.all;
-      return { type: 'roulette', phase: 'idle', items: tpl.slice(), spinning: false, rotation: 0, fromAngle: 0, targetAngle: 0, spinStartAt: 0, spinEndAt: 0, result: null, history: [] };
+      return { type: 'roulette', phase: 'idle', items: room.content.roulette.items.slice(), spinning: false, rotation: 0, fromAngle: 0, targetAngle: 0, spinStartAt: 0, spinEndAt: 0, result: null, history: [] };
     }
     case 'cards':
-      return dealCards(room, { type: 'cards', phase: 'ready', total: 16, cards: [], flippedCount: 0 }, 16);
+      return dealCards(room, { type: 'cards', phase: 'ready', total: 16, cards: [], flippedCount: 0 }, contentCount(room, 'cards'));
     case 'speedtap':
       return { type: 'speedtap', phase: 'idle', round: 0, durationMs: 10000, countdownMs: 3500, startsAt: 0, endsAt: 0, counts: {}, results: null };
     case 'traffic':
@@ -951,13 +1200,15 @@ function passBombIfHolderLeft(room, p) {
 
 /* ---- 8. OX 퀴즈 ---- */
 games.oxStart = function (room, g, payload) {
-  const total = room.oxQuestions.length;
+  const total = contentCount(room, 'ox');
+  if (total < 1) return { ok: false, error: '출제할 OX 문제가 없어요. 문항 편집에서 문제를 추가해 주세요.' };
   let idx = clampInt(payload.index, 0, total - 1, -1);
   if (idx < 0) idx = room.cursors.ox % total;
   if (payload.index == null && payload.fromCursor == null && g.qIndex >= 0 && g.phase === 'idle') idx = room.cursors.ox % total;
   room.cursors.ox = (idx + 1) % total;
-  const q = room.oxQuestions[idx];
-  const timeSec = clampInt(payload.timeSec, 5, 60, 15);
+  const q = room.content.ox.items[idx];
+  // 문제별 제한시간(timeSec)이 설정돼 있으면 그것을 우선 적용
+  const timeSec = q && q.timeSec ? clampInt(q.timeSec, 5, 60, 15) : clampInt(payload.timeSec, 5, 60, 15);
   g.qIndex = idx;
   g.phase = 'question';
   g.startAt = Date.now();
@@ -976,7 +1227,7 @@ games.oxStart = function (room, g, payload) {
 function revealOx(room, g) {
   if (room.game !== g || g.phase !== 'question') return;
   g.phase = 'result';
-  const q = room.oxQuestions[g.qIndex];
+  const q = room.content.ox.items[g.qIndex];
   if (q) {
     for (const [pid, a] of Object.entries(g.answers)) {
       if (a.ans === q.a && !a.scored) {
@@ -1010,8 +1261,9 @@ games.oxAnswer = function (room, p, payload) {
 
 /* ---- 9·10. 초성 / 이모지 ---- */
 games.textStart = function (room, g, payload) {
-  const list = g.type === 'choseong' ? room.choseongQuestions : room.emojiQuestions;
-  const total = list.length;
+  const list = g.type === 'choseong' ? room.content.choseong.items : room.content.emoji.items;
+  const total = contentCount(room, g.type);
+  if (total < 1) return { ok: false, error: '출제할 문제가 없어요. 문항 편집에서 문제를 추가해 주세요.' };
   let idx = clampInt(payload.index, 0, total - 1, -1);
   if (idx < 0) idx = room.cursors[g.type] % total;
   room.cursors[g.type] = (idx + 1) % total;
@@ -1027,7 +1279,7 @@ games.textStart = function (room, g, payload) {
 };
 
 games.textHint = function (room, g) {
-  const list = g.type === 'choseong' ? room.choseongQuestions : room.emojiQuestions;
+  const list = g.type === 'choseong' ? room.content.choseong.items : room.content.emoji.items;
   const q = list[g.qIndex];
   if (!q) return { ok: false, error: '문제가 없어요.' };
   const maxHints = (q.hints || []).length;
@@ -1056,7 +1308,7 @@ games.textAnswer = function (room, p, payload) {
   if (g.answers.some(a => a.pid === p.id && a.ok)) {
     return { ok: true, already: true, correct: true };
   }
-  const list = g.type === 'choseong' ? room.choseongQuestions : room.emojiQuestions;
+  const list = g.type === 'choseong' ? room.content.choseong.items : room.content.emoji.items;
   const q = list[g.qIndex];
   if (!q) return { ok: false, error: '문제가 없어요.' };
   const ok = isCorrectText(raw, q);
@@ -1078,7 +1330,8 @@ games.textAnswer = function (room, p, payload) {
 
 /* ---- 11. 밸런스 ---- */
 games.balanceStart = function (room, g, payload) {
-  const total = DATA.BALANCE_QUIZ.length;
+  const total = contentCount(room, 'balance');
+  if (total < 1) return { ok: false, error: '출제할 밸런스 문제가 없어요. 문항 편집에서 문제를 추가해 주세요.' };
   let idx = clampInt(payload.index, 0, total - 1, -1);
   if (idx < 0) idx = room.cursors.balance % total;
   room.cursors.balance = (idx + 1) % total;
@@ -1113,8 +1366,10 @@ games.balanceVote = function (room, p, payload) {
 /* ---- 12. 몸으로 말해요 ---- */
 games.charadesStart = function (room, g, payload) {
   const durationSec = clampInt(payload.durationSec, 10, 180, 60);
+  const words = contentSlice(room, 'charades');
+  if (!words.length) return { ok: false, error: '제시어가 없어요. 문항 편집에서 제시어를 추가해 주세요.' };
   if (!g.deck || !g.deck.length || g.deckIndex >= g.deck.length) {
-    g.deck = shuffle(DATA.CHARADES);
+    g.deck = shuffle(words);
     g.deckIndex = 0;
   }
   g.round += 1;
@@ -1137,7 +1392,7 @@ games.charadesStart = function (room, g, payload) {
 function charadesAdvance(room, g) {
   g.deckIndex += 1;
   if (g.deckIndex >= g.deck.length) {
-    g.deck = shuffle(DATA.CHARADES);
+    g.deck = shuffle(contentSlice(room, 'charades'));
     g.deckIndex = 0;
   }
   g.currentWord = g.deck[g.deckIndex].word;
@@ -1188,10 +1443,10 @@ games.charadesCheer = function (room, p, payload) {
 
 /* ---- 13. 금기어 · 비밀 미션 ---- */
 function assignSecretTo(room, p, poolState) {
-  const pool = poolState || shuffle(DATA.SECRET_MISSIONS);
+  const pool = poolState || shuffle(contentSlice(room, 'secret'));
   const used = new Set(Object.values(room.secrets).map(m => m.text));
   let cand = pool.find(m => !used.has(m.text));
-  if (!cand) cand = pickOne(DATA.SECRET_MISSIONS);
+  if (!cand) cand = pickOne(contentSlice(room, 'secret'));
   room.secrets[p.id] = { type: cand.type, emoji: cand.emoji, text: cand.text };
 }
 
@@ -1199,7 +1454,8 @@ games.secretAssign = function (room, g) {
   const conn = connectedParticipants(room);
   const ps = conn.length ? conn : [...room.participants.values()];
   if (!ps.length) return { ok: false, error: '접속한 참가자가 없어요.' };
-  const pool = shuffle(DATA.SECRET_MISSIONS);
+  const pool = shuffle(contentSlice(room, 'secret'));
+  if (!pool.length) return { ok: false, error: '비밀 미션 카드가 없어요. 문항 편집에서 카드를 추가해 주세요.' };
   let pi = 0;
   room.secrets = {};
   g.checked = {};
@@ -1330,7 +1586,8 @@ games.teamsShuffle = function (room, payload) {
 games.diceRoll = function (room, g, payload) {
   const kind = String(payload.dice || payload.kind || '');
   if (!DICE_KINDS.includes(kind)) return { ok: false, error: '주사위 종류가 올바르지 않아요.' };
-  const list = DATA.DICE[kind];
+  const list = (room.content.dice.items && room.content.dice.items[kind]) || [];
+  if (!list.length) return { ok: false, error: '주사위 항목이 비어 있어요. 문항 편집에서 추가해 주세요.' };
   const item = pickOne(list);
   g.dice = { kind, item, round: g.dice ? g.dice.round + 1 : 1, at: Date.now() };
   broadcast(room);
@@ -1385,7 +1642,9 @@ function handleHostAction(room, socket, action, payload) {
       if (!PRESET_KEYS.includes(payload.preset)) return { ok: false, error: '알 수 없는 프리셋이에요.' };
       room.preset = payload.preset;
       if (room.game.type === 'roulette' && !room.game.spinning && !room.game.result) {
-        room.game.items = (DATA.ROULETTE_TEMPLATES[room.preset] || DATA.ROULETTE_TEMPLATES.all).slice();
+        room.content.roulette.items = defaultRouletteItems(room.preset);
+        room.content.roulette.quantity = room.content.roulette.items.length;
+        room.game.items = room.content.roulette.items.slice();
       }
       broadcast(room);
       return { ok: true };
@@ -1395,6 +1654,19 @@ function handleHostAction(room, socket, action, payload) {
     case 'celebrate':
       celebrate(room, cleanText(payload.text, 60) || '🎉 축하합니다!');
       return { ok: true };
+    /* --- 문항 편집 · 수량 설정 --- */
+    case 'content:set': {
+      const kind = String(payload.game || '');
+      const r = applyContentEdit(room, kind, payload);
+      if (!r.ok) return r;
+      return { ok: true, game: kind, content: contentView(room) };
+    }
+    case 'content:reset': {
+      const kind = String(payload.game || '');
+      const r = resetContent(room, kind);
+      if (!r.ok) return r;
+      return { ok: true, game: kind, content: contentView(room) };
+    }
 
     /* --- 팀 · 점수판 --- */
     case 'teams:setup': {
@@ -1467,22 +1739,28 @@ function handleHostAction(room, socket, action, payload) {
       if (g.type !== 'roulette') return { ok: false, error: '먼저 룰렛 게임을 선택해 주세요.' };
       if (g.spinning) return { ok: false, error: '돌아가는 중에는 바꿀 수 없어요.' };
       const items = (Array.isArray(payload.items) ? payload.items : [])
-        .map(s => cleanText(s, 24)).filter(Boolean).slice(0, 12);
-      if (items.length < 2) return { ok: false, error: '항목을 2개 이상 입력해 주세요.' };
+        .map(s => cleanText(s, 24)).filter(Boolean).slice(0, CONTENT_LIMITS.roulette.max);
+      if (items.length < CONTENT_LIMITS.roulette.min) return { ok: false, error: '항목을 2개 이상 입력해 주세요.' };
+      room.content.roulette.items = items;
+      room.content.roulette.quantity = items.length;
       g.items = items;
       g.phase = 'idle';
       g.result = null;
       broadcast(room);
+      if (room.hostSocketIds.size) io.to('host:' + room.code).emit('content:update', contentView(room));
       return { ok: true, items };
     }
     case 'roulette:template': {
       if (g.type !== 'roulette') return { ok: false, error: '먼저 룰렛 게임을 선택해 주세요.' };
       if (g.spinning) return { ok: false, error: '돌아가는 중에는 바꿀 수 없어요.' };
       const key = PRESET_KEYS.includes(payload.preset) ? payload.preset : room.preset;
-      g.items = (DATA.ROULETTE_TEMPLATES[key] || DATA.ROULETTE_TEMPLATES.all).slice();
+      room.content.roulette.items = defaultRouletteItems(key);
+      room.content.roulette.quantity = room.content.roulette.items.length;
+      g.items = room.content.roulette.items.slice();
       g.phase = 'idle';
       g.result = null;
       broadcast(room);
+      if (room.hostSocketIds.size) io.to('host:' + room.code).emit('content:update', contentView(room));
       return { ok: true, items: g.items };
     }
     case 'roulette:reset': {
@@ -1498,13 +1776,16 @@ function handleHostAction(room, socket, action, payload) {
     /* --- 3. 카드 --- */
     case 'cards:deal': {
       if (g.type !== 'cards') return { ok: false, error: '먼저 카드 게임을 선택해 주세요.' };
-      dealCards(room, g, payload.total || 16);
+      const want = payload.total != null ? clampInt(payload.total, CONTENT_LIMITS.cards.min, CONTENT_LIMITS.cards.max, contentCount(room, 'cards')) : contentCount(room, 'cards');
+      room.content.cards.quantity = want;
+      dealCards(room, g, want);
       broadcast(room);
+      if (room.hostSocketIds.size && payload.total != null) io.to('host:' + room.code).emit('content:update', contentView(room));
       return { ok: true };
     }
     case 'cards:reset': {
       if (g.type !== 'cards') return { ok: false, error: '먼저 카드 게임을 선택해 주세요.' };
-      dealCards(room, g, g.total || 16);
+      dealCards(room, g, g.total || contentCount(room, 'cards'));
       broadcast(room);
       return { ok: true };
     }
@@ -1593,9 +1874,14 @@ function handleHostAction(room, socket, action, payload) {
       const a = String(payload.a || '').toUpperCase();
       if (!q) return { ok: false, error: '문제 내용을 입력해 주세요.' };
       if (a !== 'O' && a !== 'X') return { ok: false, error: '정답은 O 또는 X로 골라 주세요.' };
-      room.oxQuestions.push({ q, a, note: cleanText(payload.note, 120), custom: true });
+      const c = room.content.ox;
+      if (c.items.length >= CONTENT_LIMITS.ox.max) return { ok: false, error: 'OX 문제는 최대 ' + CONTENT_LIMITS.ox.max + '개까지 넣을 수 있어요.' };
+      const wasFull = contentCount(room, 'ox') >= c.items.length;
+      c.items.push({ q, a, note: cleanText(payload.note, 120), custom: true });
+      if (wasFull) c.quantity = c.items.length; // 전체 사용 중이었다면 새 문제까지 포함
       broadcast(room);
-      return { ok: true, total: room.oxQuestions.length };
+      if (room.hostSocketIds.size) io.to('host:' + room.code).emit('content:update', contentView(room));
+      return { ok: true, total: contentCount(room, 'ox') };
     }
     case 'ox:reset': {
       if (g.type !== 'ox') return { ok: false, error: '먼저 OX 퀴즈를 선택해 주세요.' };
@@ -1800,7 +2086,7 @@ io.on('connection', socket => {
       room.hostSocketIds.add(socket.id);
       await ensureQr(room, baseUrlFromSocket(socket));
       broadcast(room);
-      respond({ ok: true, ...baseInfo(room, baseUrlFromSocket(socket)), state: publicState(room) });
+      respond({ ok: true, ...baseInfo(room, baseUrlFromSocket(socket)), state: publicState(room), content: contentView(room) });
     } catch (e) {
       console.error('[host:create]', e);
       respond({ ok: false, error: '방 생성에 실패했어요.' });
@@ -1827,7 +2113,7 @@ io.on('connection', socket => {
       room.lastActiveAt = Date.now();
       await ensureQr(room, baseUrlFromSocket(socket));
       broadcast(room);
-      respond({ ok: true, ...baseInfo(room, baseUrlFromSocket(socket)), state: publicState(room) });
+      respond({ ok: true, ...baseInfo(room, baseUrlFromSocket(socket)), state: publicState(room), content: contentView(room) });
     } catch (e) {
       console.error('[host:resume]', e);
       respond({ ok: false, error: '재접속에 실패했어요.' });

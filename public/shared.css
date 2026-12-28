@@ -567,3 +567,96 @@ body.play-body { min-height: 100dvh; }
   .qr-card img { max-width: 190px; }
   .plist { max-height: 150px; }
 }
+
+/* =====================================================================
+ *  문항 편집 · 수량 설정 모달 (진행자 화면)
+ * ===================================================================== */
+.content-box { width: min(760px, 100%); max-height: 92vh; padding: 22px; }
+.ce-head { padding-right: 84px; margin-bottom: 8px; }
+.ce-head h2 { font-size: 22px; margin-bottom: 4px; }
+.ce-head p { font-size: 13px; line-height: 1.45; }
+
+.ce-tabs { display: flex; gap: 8px; flex-wrap: wrap; padding: 6px 2px 10px; }
+.ce-tab {
+  flex: 0 0 auto; min-height: 44px; padding: 8px 14px; border-radius: 999px;
+  border: 1px solid var(--line2); background: rgba(255, 255, 255, 0.05); color: var(--text);
+  font-weight: 800; font-size: 15px; white-space: nowrap;
+}
+.ce-tab.active { background: var(--gold); color: #191309; border-color: transparent; }
+
+.ce-qty { background: rgba(255, 255, 255, 0.04); border: 1px solid var(--line); border-radius: 16px; padding: 12px 14px; margin-bottom: 10px; }
+.ce-qty-note { font-size: 14px; color: var(--muted); }
+.ce-qty-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ce-qty-label { font-weight: 800; font-size: 15px; }
+.ce-step {
+  width: 48px; height: 48px; min-width: 48px; border-radius: 14px; border: 1px solid var(--line2);
+  background: var(--panel2); color: var(--text); font-size: 24px; font-weight: 900; line-height: 1;
+  display: inline-flex; align-items: center; justify-content: center; touch-action: manipulation;
+}
+.ce-step:active { transform: scale(0.95); }
+.ce-step:disabled { opacity: 0.35; cursor: not-allowed; }
+.ce-qty-input { width: 86px !important; text-align: center; font-size: 22px !important; font-weight: 900; min-height: 48px; padding: 8px !important; }
+.ce-qty-max { color: var(--muted); font-weight: 700; font-size: 14px; }
+.ce-range { width: 100%; height: 44px; margin-top: 2px; accent-color: var(--gold); cursor: pointer; touch-action: pan-x; }
+.ce-qty-chips { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 2px; }
+.ce-chip {
+  min-height: 44px; padding: 6px 14px; border-radius: 999px; border: 1px solid var(--line2);
+  background: rgba(255, 255, 255, 0.05); color: var(--text); font-weight: 800; font-size: 14px;
+}
+.ce-chip.active { background: var(--gold-soft); border-color: var(--gold); color: var(--gold); }
+.ce-chip:disabled { opacity: 0.35; }
+.ce-qty-hint { font-size: 13px; color: var(--muted); margin-top: 8px; }
+
+.ce-lock { background: var(--coral-soft); border: 1px solid rgba(255, 94, 126, 0.5); color: #ffd7df; border-radius: 14px; padding: 10px 14px; font-size: 14px; font-weight: 700; margin-bottom: 10px; }
+.ce-note { font-size: 14px; color: var(--muted); padding: 10px 12px; background: rgba(255, 255, 255, 0.04); border-radius: 12px; }
+
+.ce-list { display: flex; flex-direction: column; gap: 8px; }
+.ce-list-head { display: flex; justify-content: space-between; gap: 10px; font-size: 13px; font-weight: 800; color: var(--muted); padding: 2px 4px 2px; }
+.ce-item { display: flex; gap: 10px; align-items: center; background: var(--panel2); border: 1px solid var(--line); border-radius: 14px; padding: 10px 12px; }
+.ce-item.editing { border-color: var(--gold); box-shadow: 0 0 0 2px var(--gold-soft); }
+.ce-no { flex: 0 0 30px; height: 30px; border-radius: 999px; background: rgba(255, 255, 255, 0.08); display: flex; align-items: center; justify-content: center; font-weight: 900; font-size: 13px; color: var(--gold); }
+.ce-item-body { flex: 1; min-width: 0; }
+.ce-item-title { font-weight: 800; font-size: 15px; overflow-wrap: anywhere; }
+.ce-item-sub { font-size: 13px; color: var(--muted); margin-top: 2px; overflow-wrap: anywhere; }
+.ce-item-btns { display: flex; gap: 6px; flex: 0 0 auto; }
+.ce-mini {
+  display: inline-flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
+  min-width: 50px; min-height: 48px; padding: 4px 8px; border-radius: 12px;
+  border: 1px solid var(--line2); background: rgba(255, 255, 255, 0.06); color: var(--text);
+  font-size: 17px; font-weight: 800; line-height: 1.1; touch-action: manipulation;
+}
+.ce-mini span { font-size: 11px; color: var(--muted); }
+.ce-mini.danger span { color: #ffb3bf; }
+.ce-mini:disabled { opacity: 0.35; cursor: not-allowed; }
+.ce-mini:active { transform: scale(0.95); }
+
+.ce-subtabs { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+.ce-subtab { min-height: 44px; padding: 6px 14px; border-radius: 12px; border: 1px solid var(--line2); background: rgba(255, 255, 255, 0.05); color: var(--text); font-weight: 800; font-size: 14px; }
+.ce-subtab.active { background: var(--mint-soft); border-color: var(--mint); color: var(--mint); }
+
+.ce-form { margin-top: 12px; background: #10162a; border: 1px solid var(--gold); border-radius: 18px; padding: 14px; display: flex; flex-direction: column; gap: 4px; }
+.ce-form-title { font-weight: 900; font-size: 17px; margin-bottom: 2px; }
+.ce-form-sub { font-size: 13px; color: var(--muted); }
+.ce-err { background: var(--coral-soft); border: 1px solid rgba(255, 94, 126, 0.5); color: #ffd7df; border-radius: 12px; padding: 8px 12px; font-size: 14px; font-weight: 700; margin: 4px 0 2px; }
+.ce-form .clabel { margin-top: 8px; }
+.ce-textarea { min-height: 78px; font-size: 16px; }
+.ce-form-btns { display: flex; gap: 10px; margin-top: 12px; flex-wrap: wrap; }
+.ce-form-btns .btn { flex: 1; min-width: 130px; }
+
+.ce-foot {
+  position: sticky; bottom: 0; z-index: 3;
+  display: flex; gap: 8px; flex-wrap: wrap; margin: 14px -22px -22px; padding: 12px 22px 16px;
+  background: var(--panel); border-top: 1px solid var(--line); border-radius: 0 0 24px 24px;
+}
+.ce-foot:empty { display: none; }
+.ce-foot-btn { flex: 1 1 140px; min-height: 50px; }
+
+@media (max-width: 640px) {
+  .content-box { padding: 16px 12px; }
+  .ce-head { padding-right: 70px; }
+  .ce-head h2 { font-size: 19px; }
+  .ce-item { flex-wrap: wrap; }
+  .ce-item-btns { width: 100%; justify-content: flex-end; }
+  .ce-mini { flex-direction: row; gap: 4px; min-height: 46px; padding: 4px 12px; }
+  .ce-foot { margin: 12px -12px -16px; padding: 10px 12px 12px; border-radius: 0 0 20px 20px; }
+}
