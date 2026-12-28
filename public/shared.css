@@ -660,3 +660,97 @@ body.play-body { min-height: 100dvh; }
   .ce-mini { flex-direction: row; gap: 4px; min-height: 46px; padding: 4px 12px; }
   .ce-foot { margin: 12px -12px -16px; padding: 10px 12px 12px; border-radius: 0 0 20px 20px; }
 }
+
+/* =====================================================================
+ *  개인전 / 팀전 / 개인·팀 배지 & 게임 설명서 모달 (진행자 화면)
+ * ===================================================================== */
+.mode-badge {
+  display: inline-flex; align-items: center; justify-content: center;
+  padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 900;
+  line-height: 1.25; white-space: nowrap; border: 1px solid transparent;
+}
+.mode-badge.mode-solo { background: rgba(122, 162, 255, 0.16); color: #9DBBFF; border-color: rgba(122, 162, 255, 0.42); }
+.mode-badge.mode-team { background: rgba(255, 94, 126, 0.18); color: #FF8FA6; border-color: rgba(255, 94, 126, 0.5); }
+.mode-badge.mode-both { background: rgba(44, 229, 181, 0.16); color: var(--mint); border-color: rgba(44, 229, 181, 0.45); }
+
+.game-btn .gname { display: block; }
+.game-btn .mode-badge {
+  margin-top: 2px; padding: 1px 6px; font-size: 9.5px; line-height: 1.3; letter-spacing: -0.01em;
+  max-width: 100%; overflow: hidden; text-overflow: ellipsis;
+}
+.game-btn.active .mode-badge { box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.14); }
+
+.guide-box { width: min(860px, 100%); max-height: 92vh; padding: 22px; }
+#guide-modal .modal-close .btn { min-height: 44px; padding: 8px 14px; }
+.guide-head { padding-right: 84px; margin-bottom: 10px; }
+.guide-head h2 { font-size: 22px; margin-bottom: 4px; }
+.guide-head p { font-size: 13px; line-height: 1.45; }
+
+.guide-filters { display: flex; gap: 8px; flex-wrap: wrap; padding: 2px 0 10px; }
+.guide-tab {
+  min-height: 44px; padding: 8px 16px; border-radius: 999px;
+  border: 1px solid var(--line2); background: rgba(255, 255, 255, 0.05); color: var(--text);
+  font-weight: 800; font-size: 15px; white-space: nowrap;
+}
+.guide-tab b { font-weight: 900; opacity: 0.8; margin-left: 2px; }
+.guide-tab.active { background: var(--gold); color: #191309; border-color: transparent; }
+
+.guide-legend {
+  font-size: 13px; color: var(--muted); line-height: 1.95;
+  background: rgba(255, 255, 255, 0.04); border: 1px solid var(--line);
+  border-radius: 14px; padding: 10px 14px; margin-bottom: 12px;
+}
+.guide-legend .mode-badge { font-size: 11px; padding: 1px 7px; vertical-align: middle; }
+.guide-dot { margin: 0 4px; opacity: 0.5; }
+.guide-note { display: inline-block; color: var(--muted); }
+
+.guide-list { display: flex; flex-direction: column; gap: 10px; }
+.guide-card { background: var(--panel2); border: 1px solid var(--line); border-radius: 18px; padding: 14px 16px; }
+.guide-card.current {
+  border-color: var(--gold); box-shadow: 0 0 0 2px rgba(245, 196, 81, 0.22);
+  background: linear-gradient(160deg, rgba(245, 196, 81, 0.1), var(--panel2) 55%);
+}
+.guide-card-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+.guide-no {
+  width: 26px; height: 26px; border-radius: 999px; background: rgba(255, 255, 255, 0.08);
+  color: var(--gold); font-weight: 900; font-size: 13px; flex: 0 0 auto;
+  display: inline-flex; align-items: center; justify-content: center;
+}
+.guide-icon { font-size: 22px; line-height: 1; }
+.guide-name { font-size: 18px; font-weight: 900; }
+.guide-now {
+  font-size: 12px; font-weight: 900; color: var(--gold); background: var(--gold-soft);
+  border: 1px solid rgba(245, 196, 81, 0.45); padding: 2px 8px; border-radius: 999px; white-space: nowrap;
+}
+.guide-run { margin-left: auto; min-height: 40px; padding: 6px 12px; font-size: 13.5px; white-space: nowrap; }
+.guide-summary { font-size: 15px; font-weight: 800; line-height: 1.5; margin-bottom: 8px; }
+.guide-rows { display: flex; flex-direction: column; gap: 5px; }
+.guide-row { display: flex; gap: 10px; font-size: 13.5px; line-height: 1.5; }
+.guide-k { flex: 0 0 94px; font-weight: 900; color: var(--gold); }
+.guide-v { flex: 1; min-width: 0; font-weight: 600; opacity: 0.94; }
+.guide-tip {
+  margin-top: 9px; padding: 8px 12px; border-radius: 12px;
+  background: rgba(44, 229, 181, 0.09); border-left: 4px solid var(--mint);
+  font-size: 14px; font-weight: 800;
+}
+.guide-tip span { display: inline-block; margin-right: 8px; color: var(--mint); font-size: 12px; font-weight: 900; }
+
+.guide-foot {
+  position: sticky; bottom: 0; z-index: 3; display: flex; align-items: center; justify-content: space-between;
+  gap: 10px; flex-wrap: wrap; margin: 14px -22px -22px; padding: 12px 22px 16px;
+  background: var(--panel); border-top: 1px solid var(--line); border-radius: 0 0 24px 24px;
+}
+.guide-foot .muted { font-size: 12.5px; flex: 1 1 220px; }
+.guide-foot .btn { min-height: 44px; padding: 8px 20px; }
+
+@media (max-width: 640px) {
+  .guide-box { padding: 16px 12px; }
+  .guide-head { padding-right: 70px; }
+  .guide-head h2 { font-size: 19px; }
+  .guide-tab { padding: 8px 13px; font-size: 14px; }
+  .guide-card { padding: 12px; }
+  .guide-run { margin-left: 0; width: 100%; min-height: 44px; }
+  .guide-row { flex-direction: column; gap: 0; }
+  .guide-k { flex: none; font-size: 12.5px; }
+  .guide-foot { margin: 12px -12px -16px; padding: 10px 12px 12px; border-radius: 0 0 20px 20px; }
+}

@@ -56,6 +56,7 @@
           <option value="yearend">송년회</option>
         </select>
         <button id="content-btn" class="btn btn-ghost" data-action="ui:content-edit" data-payload='{"game":null}' title="문제·제시어·항목 편집 및 수량 설정">📝 문항 편집</button>
+        <button id="guide-btn" class="btn btn-ghost" data-action="ui:guide-open" title="15종 게임 설명서 · 개인전/팀전 구분">📖 설명서</button>
         <button id="qr-big-btn" class="btn btn-gold" data-action="ui:qr-modal">🔳 QR 크게 보기</button>
         <button id="lock-btn" class="btn btn-ghost" data-action="ui:lock-toggle">🔒 잠금</button>
         <button id="new-room-btn" class="btn btn-ghost" data-action="ui:new-room" title="새 방 만들기">✚ 새 방</button>
@@ -145,6 +146,31 @@
         <div id="ce-editor" class="ce-editor"></div>
       </div>
       <div id="ce-foot" class="ce-foot"></div>
+    </div>
+  </div>
+
+  <!-- ===== 게임 설명서 모달 (15종 · 개인전/팀전 구분) ===== -->
+  <div id="guide-modal" class="modal hidden">
+    <div class="modal-close"><button class="btn btn-ghost btn-sm" data-action="ui:close-modal" data-payload='{"id":"guide-modal"}'>✕ 닫기</button></div>
+    <div class="modal-box guide-box">
+      <div class="guide-head">
+        <h2>📖 게임 설명서 · 15종</h2>
+        <p class="muted">실제 게임 동작을 기준으로 정리한 진행 방법 · 개인전/팀전 구분 · 점수 규칙</p>
+      </div>
+      <div id="guide-filters" class="guide-filters"></div>
+      <div class="guide-legend">
+        <span class="mode-badge mode-solo">개인전</span> 한 사람 한 사람이 겨루는 게임
+        <span class="guide-dot">·</span>
+        <span class="mode-badge mode-team">팀전</span> 팀 단위로 진행하는 게임
+        <span class="guide-dot">·</span>
+        <span class="mode-badge mode-both">개인·팀</span> 개인전·팀전 어느 쪽으로도 진행 가능<br>
+        <span class="guide-note">💡 팀을 나눈 방에서는 개인전에서 얻은 점수도 소속 팀 점수에 자동 합산됩니다.</span>
+      </div>
+      <div id="guide-list" class="guide-list"></div>
+      <div class="guide-foot">
+        <span class="muted">진행자 화면 상단 <b>📝 문항 편집</b>에서 문제·제시어·카드·룰렛 항목을 직접 바꿀 수 있어요.</span>
+        <button class="btn btn-gold" data-action="ui:close-modal" data-payload='{"id":"guide-modal"}'>확인</button>
+      </div>
     </div>
   </div>
 

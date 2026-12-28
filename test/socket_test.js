@@ -829,6 +829,39 @@ async function main() {
     ok(resetBalance.ok && resetBalance.content.balance.items.length === DATA.BALANCE_QUIZ.length, 'content:reset balance restores defaults');
     console.log('  ✓ OX 3문제만 진행 → 수정·추가·삭제·수량 보정 & 서버 검증(빈 문항·정답·100개 제한·XSS 텍스트·수량 0→1) · 초성·이모지·밸런스·몸으로말해요·비밀미션·룰렛·주사위·카드 커스텀 반영 · 초기화 · 잠금 차단 OK');
 
+    /* ================= 게임 설명서 · 개인전/팀전 구분 ================= */
+    section('23) 게임 설명서 · 개인전/팀전 구분 — 15종 데이터 · 배지/필터 UI 마크업 · GAME_GUIDE.md · v1.2.0');
+    ok(health.version === '1.2.0', 'health reports version 1.2.0');
+    const rHostGuide = await httpGet('/host');
+    const hostHtml = rHostGuide.body.toString();
+    ok(hostHtml.includes('id="guide-btn"') && hostHtml.includes('data-action="ui:guide-open"') && hostHtml.includes('📖 설명서'), '/host 상단에 📖 설명서 버튼');
+    ok(hostHtml.includes('id="guide-modal"') && hostHtml.includes('id="guide-filters"') && hostHtml.includes('id="guide-list"'), '/host 설명서 모달 마크업 존재');
+    const rHostJs = await httpGet('/host.js');
+    const hostJs = rHostJs.body.toString();
+    ok(hostJs.includes('ui:guide-filter') && hostJs.includes('ui:guide-run') && hostJs.includes('mode-badge'), 'host.js 설명서 필터·빠른 시작·배지 렌더링');
+    ok(DATA.GAME_GUIDE && typeof DATA.GAME_GUIDE === 'object', 'games_data.js exports GAME_GUIDE');
+    ok(DATA.MODE_LABELS && DATA.MODE_LABELS.solo === '개인전' && DATA.MODE_LABELS.team === '팀전' && DATA.MODE_LABELS.both === '개인·팀', 'MODE_LABELS 3종');
+    const guideKeys = DATA.GAME_LIST.map(g => g.key);
+    ok(Object.keys(DATA.GAME_GUIDE).length === 15 && guideKeys.every(k => DATA.GAME_GUIDE[k]), '15종 모두 설명서 항목 존재');
+    const guideMissing = [];
+    for (const k of guideKeys) {
+      const gd = DATA.GAME_GUIDE[k];
+      if (!['solo', 'team', 'both'].includes(gd.mode)) guideMissing.push(k + ':mode');
+      for (const f of ['summary', 'player', 'host', 'scoring', 'time', 'tip']) if (!gd[f] || String(gd[f]).trim().length < 4) guideMissing.push(k + ':' + f);
+    }
+    ok(guideMissing.length === 0, '모든 게임 설명서 필드(mode·summary·player·host·scoring·time·tip) 채워짐' + (guideMissing.length ? ' — ' + guideMissing.join(',') : ''));
+    const byMode = { solo: [], team: [], both: [] };
+    guideKeys.forEach(k => byMode[DATA.GAME_GUIDE[k].mode].push(k));
+    ok(byMode.solo.length === 11 && byMode.team.length === 2 && byMode.both.length === 2, `분류 11/2/2 (${byMode.team.join(',')} / ${byMode.both.join(',')})`);
+    ok(byMode.team.includes('charades') && byMode.team.includes('teambuild') && byMode.both.includes('speedtap') && byMode.both.includes('roulette'), '팀전=몸으로 말해요·팀 빌딩 / 개인·팀=광속 연타·룰렛');
+    const fs = require('fs');
+    const mdPath = path.join(ROOT, 'GAME_GUIDE.md');
+    ok(fs.existsSync(mdPath), 'GAME_GUIDE.md 파일 존재');
+    const md = fs.readFileSync(mdPath, 'utf8');
+    ok(DATA.GAME_LIST.every(g => md.includes(g.name)), 'GAME_GUIDE.md에 15종 게임 이름 모두 포함');
+    ok(md.includes('개인전') && md.includes('팀전') && md.includes('개인·팀'), 'GAME_GUIDE.md 개인전/팀전/개인·팀 구분 포함');
+    console.log('  ✓ GAME_GUIDE 15종 · 11 개인전 / 2 팀전 / 2 개인·팀 · 설명서 모달 마크업 · GAME_GUIDE.md · v1.2.0 OK');
+
     console.log('\n==============================================================');
     console.log(` ✅ 전체 통과: ${passed}개 검증 · 실패 0건`);
     console.log('==============================================================');

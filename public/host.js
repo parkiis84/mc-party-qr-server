@@ -14,6 +14,20 @@
   const LS_KEY = 'mcparty_host_v1';
   const PRESET_LABELS = DATA.PRESETS;
 
+  /* 게임 설명서 · 개인전/팀전 구분 */
+  const GUIDE = DATA.GAME_GUIDE || {};
+  const MODE_LABELS = DATA.MODE_LABELS || { solo: '개인전', team: '팀전', both: '개인·팀' };
+  const GUIDE_FILTERS = [
+    { key: 'all', label: '전체' },
+    { key: 'solo', label: '개인전' },
+    { key: 'team', label: '팀전' },
+    { key: 'both', label: '개인·팀' }
+  ];
+  let guideFilter = 'all';
+  let guideSig = '';
+  const gameMode = key => (GUIDE[key] && GUIDE[key].mode) || 'solo';
+  const modeLabel = key => MODE_LABELS[gameMode(key)] || '개인전';
+
   /* 문항 편집 · 수량 설정 */
   const LS_CONTENT_KEY = 'mcparty_content_v1';
   const CE_TABS = [
@@ -243,6 +257,20 @@
       /* --- 문항 편집 · 수량 설정 --- */
       case 'ui:content-edit': return ceOpen(payload && payload.game);
       case 'ui:content-close': { $('content-modal').classList.add('hidden'); return; }
+      /* --- 게임 설명서 --- */
+      case 'ui:guide-open': return openGuide();
+      case 'ui:guide-filter': {
+        const want = payload && payload.filter;
+        if (GUIDE_FILTERS.some(f => f.key === want)) guideFilter = want;
+        renderGuide(true);
+        return;
+      }
+      case 'ui:guide-run': {
+        const key = payload && payload.game;
+        if (!GAME_MAP[key]) return;
+        $('guide-modal').classList.add('hidden');
+        return act('game:select', { type: key });
+      }
       case 'ui:content-tab': {
         if (CE_TABS.some(t => t.key === payload.game)) ce.game = payload.game;
         ce.editing = -1; ce.error = ''; ce.form = {};
@@ -387,6 +415,64 @@
   document.querySelectorAll('.modal').forEach(m => {
     m.addEventListener('click', e => { if (e.target === m) m.classList.add('hidden'); });
   });
+
+  /* =================================================================
+   *  게임 설명서 모달 — 15종 요약 · 개인전/팀전/개인·팀 필터 · 빠른 시작
+   * ================================================================= */
+  function openGuide() {
+    guideFilter = 'all';
+    guideSig = '';
+    $('guide-modal').classList.remove('hidden');
+    renderGuide(true);
+    const box = $('guide-modal').querySelector('.guide-box');
+    if (box) box.scrollTop = 0;
+  }
+
+  function guideCounts() {
+    const c = { all: GAMES.length, solo: 0, team: 0, both: 0 };
+    GAMES.forEach(g => { const m = gameMode(g.key); if (c[m] != null) c[m] += 1; });
+    return c;
+  }
+
+  function renderGuide(force) {
+    const modal = $('guide-modal');
+    if (!modal || modal.classList.contains('hidden')) return;
+    const active = (state && state.game && state.game.type) || null;
+    const sig = guideFilter + '|' + (active || '');
+    if (!force && sig === guideSig) return;
+    guideSig = sig;
+
+    const counts = guideCounts();
+    $('guide-filters').innerHTML = GUIDE_FILTERS.map(f =>
+      `<button class="guide-tab ${guideFilter === f.key ? 'active' : ''}" data-action="ui:guide-filter" data-payload='{"filter":"${f.key}"}'>${f.label} <b>${counts[f.key] || 0}</b></button>`
+    ).join('');
+
+    const list = GAMES.filter(g => guideFilter === 'all' || gameMode(g.key) === guideFilter);
+    const listEl = $('guide-list');
+    listEl.innerHTML = list.map(g => {
+      const gd = GUIDE[g.key] || {};
+      const gm = gameMode(g.key);
+      const isActive = active === g.key;
+      return `<article class="guide-card ${isActive ? 'current' : ''}" data-guide="${g.key}">
+        <div class="guide-card-head">
+          <span class="guide-no">${g.no}</span>
+          <span class="guide-icon">${g.icon}</span>
+          <h3 class="guide-name">${esc(g.name)}</h3>
+          <span class="mode-badge mode-${gm}">${modeLabel(g.key)}</span>
+          ${isActive ? '<span class="guide-now">▶ 지금 진행 중</span>' : ''}
+          <button class="btn btn-gold btn-sm guide-run" data-action="ui:guide-run" data-payload='{"game":"${g.key}"}'>${isActive ? '이 게임으로 ▶' : '바로 시작 ▶'}</button>
+        </div>
+        <p class="guide-summary">${esc(gd.summary || g.desc)}</p>
+        <div class="guide-rows">
+          <div class="guide-row"><span class="guide-k">📱 하객은</span><span class="guide-v">${esc(gd.player || '')}</span></div>
+          <div class="guide-row"><span class="guide-k">🎛️ 진행자는</span><span class="guide-v">${esc(gd.host || '')}</span></div>
+          <div class="guide-row"><span class="guide-k">🏆 점수·승리</span><span class="guide-v">${esc(gd.scoring || '')}</span></div>
+          <div class="guide-row"><span class="guide-k">⏱️ 시간</span><span class="guide-v">${esc(gd.time || '')}</span></div>
+        </div>
+        <div class="guide-tip"><span>🎤 멘트</span>${esc(gd.tip || '')}</div>
+      </article>`;
+    }).join('');
+  }
 
   /* =================================================================
    *  문항 편집 · 수량 설정 — 모달 렌더링 & 서버 반영
@@ -783,6 +869,7 @@
     renderGameBar();
     renderStage();
     renderControls();
+    renderGuide();
   }
 
   function renderHeader() {
@@ -844,7 +931,10 @@
     const bar = $('game-bar');
     if (!gameBarBuilt) {
       let html = `<button class="game-btn lobby-btn" data-action="game:select" data-payload='{"type":null}' data-game="lobby"><span class="no">대기</span><span class="ic">📱</span><span>대기 화면</span></button>`;
-      html += GAMES.map(g => `<button class="game-btn" data-action="game:select" data-payload='{"type":"${g.key}"}' data-game="${g.key}" title="${esc(g.name)} — ${esc(g.desc)}"><span class="no">${g.no}</span><span class="ic">${g.icon}</span><span>${esc(g.short)}</span></button>`).join('');
+      html += GAMES.map(g => {
+        const gm = gameMode(g.key);
+        return `<button class="game-btn" data-action="game:select" data-payload='{"type":"${g.key}"}' data-game="${g.key}" data-mode="${gm}" title="${esc(g.name)} — ${esc(g.desc)} (${modeLabel(g.key)})"><span class="no">${g.no}</span><span class="ic">${g.icon}</span><span class="gname">${esc(g.short)}</span><span class="mode-badge mode-${gm}">${modeLabel(g.key)}</span></button>`;
+      }).join('');
       bar.innerHTML = html;
       gameBarBuilt = true;
     }
