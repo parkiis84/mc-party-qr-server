@@ -1,7 +1,7 @@
 'use strict';
 
 /* =====================================================================
- *  MC 파티 스테이지 — 자동 통합 테스트 (HTTP + QR + Socket.IO 15종)
+ *  MC 파티 스테이지 — 자동 통합 테스트 (HTTP + QR + Socket.IO 20종)
  *  실행: npm test   (서버를 자식 프로세스로 띄워 테스트 후 종료)
  * ===================================================================== */
 
@@ -105,7 +105,7 @@ async function main() {
       await sleep(100);
     }
     ok(health && health.ok === true, 'health ok');
-    ok(health.games === 15, 'health reports 15 games');
+    ok(health.games === 20, 'health reports 20 games');
 
     /* ================= HTTP · QR ================= */
     section('1) HTTP · 서버 QR 생성');
@@ -316,6 +316,7 @@ async function main() {
     await waitFor(() => host.state.game.holderId === holder1 && host.state.game.passCount === 2, 'holder switched back');
     await waitFor(() => host.state.game.phase === 'boom', 'bomb explodes', 5000);
     ok(host.state.game.boomHolderId === holder1, 'boomHolder is current holder');
+    await waitFor(() => pA.booms.length >= 1 && pB.booms.length >= 1, 'bomb:boom event broadcast');
     ok(pA.booms.length >= 1 && pB.booms.length >= 1, 'bomb:boom event broadcast');
     await emitAck(host, 'host:action', { action: 'bomb:reset', payload: {} });
     await waitFor(() => pA.state.game.phase === 'idle', 'bomb reset');
@@ -829,9 +830,240 @@ async function main() {
     ok(resetBalance.ok && resetBalance.content.balance.items.length === DATA.BALANCE_QUIZ.length, 'content:reset balance restores defaults');
     console.log('  ✓ OX 3문제만 진행 → 수정·추가·삭제·수량 보정 & 서버 검증(빈 문항·정답·100개 제한·XSS 텍스트·수량 0→1) · 초성·이모지·밸런스·몸으로말해요·비밀미션·룰렛·주사위·카드 커스텀 반영 · 초기화 · 잠금 차단 OK');
 
+    /* ================= 🏅 올림픽 연타 5종 (16~20) ================= */
+    section('23) [게임 16~20] 🏅 올림픽 연타 5종 — 교대/연속 처리 · 시상대·점수 적립 · 조정 팀전/개인전 자동 전환');
+
+    /* 23-1) 데이터 · 헬스 체크 · 기본 모드 라벨 */
+    ok(health.games === 20 && health.version === '1.3.0', 'health reports 20 games · v1.3.0');
+    ok(DATA.GAME_LIST.length === 20, 'GAME_LIST 20종');
+    const olyList = DATA.GAME_LIST.filter(g => g.no >= 16);
+    ok(olyList.length === 5 && ['olympic_100m', 'olympic_swim', 'olympic_weight', 'olympic_cycle', 'olympic_rowing'].every((k, i) => olyList[i].key === k && olyList[i].no === 16 + i), '16~20번 올림픽 5종 순서');
+    ok(DATA.GAME_GUIDE.olympic_100m.mode === 'both' && DATA.GAME_GUIDE.olympic_swim.mode === 'both' && DATA.GAME_GUIDE.olympic_weight.mode === 'both' && DATA.GAME_GUIDE.olympic_cycle.mode === 'both' && DATA.GAME_GUIDE.olympic_rowing.mode === 'team', '올림픽 모드 라벨 (4종 개인·팀 / 조정 팀전)');
+    const htmlHost20 = (await httpGet('/host')).body.toString();
+    ok(htmlHost20.includes('게임 설명서 · 20종') && htmlHost20.includes('20종 레크리에이션'), '/host 헤더·설명서 20종 표기');
+    const hostJs20 = (await httpGet('/host.js')).body.toString();
+    ok(hostJs20.includes('game-row-olympic') && hostJs20.includes('올림픽 연타 5종') && hostJs20.includes('stageOlympic') && hostJs20.includes('oly-podium'), 'host.js 올림픽 구분 영역·시상대 렌더링 코드');
+    const playJs20 = (await httpGet('/play.js')).body.toString();
+    ok(playJs20.includes('olympic:tap') && playJs20.includes('playOlympic') && playJs20.includes('data-oly'), 'play.js 올림픽 참가자 화면·터치 이벤트');
+
+    /* 23-2) 16. 100m 달리기 — 교대 2m / 같은 발 연속 1m / seq 묶음 / 점수·팀 합산 */
+    const scoreBeforeOly = host.state.participants.map(p => ({ id: p.id, score: p.score, teamId: p.teamId }));
+    const teamBeforeOly = host.state.teams.map(t => ({ id: t.id, score: t.score }));
+    res = await emitAck(host, 'host:action', { action: 'game:select', payload: { type: 'olympic_100m' } });
+    ok(res.ok && res.type === 'olympic_100m', 'select olympic_100m');
+    await waitFor(() => pA2.state.game.type === 'olympic_100m' && pB.state.game.type === 'olympic_100m', 'players synced to 100m');
+    ok(pA2.state.game.phase === 'idle' && pA2.state.game.round === 0 && pA2.state.game.durationMs === 10000 && pA2.state.game.finish === 100, '100m idle 기본 10초 · 결승선 100m');
+    res = await emitAck(host, 'host:action', { action: 'olympic:start', payload: { durationMs: 3000, countdownMs: 500 } });
+    ok(res.ok && res.durationMs === 3000 && res.countdownMs === 500, 'olympic:start (테스트용 3초 · 카운트다운 0.5초)');
+    await waitFor(() => pA2.state.game.phase === 'countdown', '100m countdown');
+    const earlyTap = await emitAck(pA2, 'olympic:tap', { side: 'L' });
+    ok(earlyTap.ok === false && /시작 전/.test(earlyTap.error), '카운트다운 중 터치 거부');
+    await waitFor(() => pA2.state.game.phase === 'running', '100m running', 3000);
+    const seq100 = [];
+    for (let i = 0; i < 10; i++) seq100.push(await emitAck(pA2, 'olympic:tap', { side: i % 2 === 0 ? 'L' : 'R' }));
+    ok(seq100.every(x => x.ok && x.alternating === true), '10회 교대 터치 모두 정상(alternating)');
+    ok(seq100[9].dist === 20 && seq100[9].taps === 10 && seq100[9].combo === 10, '교대 10회 → 20m · 10연속 교대');
+    const same100a = await emitAck(pA2, 'olympic:tap', { side: 'L' });
+    ok(same100a.ok && same100a.alternating === true && same100a.dist === 22, 'R 직후 L → 교대 성공 +2m (22m)');
+    const same100b = await emitAck(pA2, 'olympic:tap', { side: 'L' });
+    ok(same100b.ok && same100b.alternating === false && same100b.dist === 23 && same100b.combo === 1, '같은 발 연속 → 0.5배(+1m) · 23m');
+    const batch100 = await emitAck(pA2, 'olympic:tap', { seq: ['R', 'L', 'R'] });
+    ok(batch100.ok && batch100.accepted === 3 && batch100.dist === 29 && batch100.taps === 15, 'seq 묶음 3회(R,L,R) → +6m = 29m (15타)');
+    const bSeq100 = [];
+    for (let i = 0; i < 4; i++) bSeq100.push(await emitAck(pB, 'olympic:tap', { side: 'L' }));
+    ok(bSeq100[0].dist === 2 && bSeq100[1].dist === 3 && bSeq100[3].dist === 5, 'B 같은 발 4연타 → 2+1+1+1 = 5m');
+    const badSide = await emitAck(pA2, 'olympic:tap', { side: 'X' });
+    ok(badSide.ok === false, '잘못된 방향(X) 거부');
+    await waitFor(() => host.state.game.live && host.state.game.live.length === 2 && host.state.game.live[0].name === '일송' && host.state.game.live[0].dist === 29, '100m live leaderboard');
+    ok(host.state.game.live[0].taps === 15 && host.state.game.live[1].name === '영탁' && host.state.game.live[1].dist === 5, 'live TOP 8 거리·터치 수');
+    await waitFor(() => host.state.game.phase === 'result' && host.state.game.results, '100m result', 5000);
+    const r100 = host.state.game.results;
+    ok(r100.ranking[0].name === '일송' && r100.ranking[0].dist === 29 && r100.ranking[0].rank === 1, '100m 1위 일송 29m');
+    ok(r100.ranking[1].name === '영탁' && r100.ranking[1].dist === 5 && r100.ranking[1].rank === 2, '100m 2위 영탁 5m');
+    ok(r100.awards.length === 2 && r100.awards[0].pts === 20 && r100.awards[1].pts === 15 && r100.podium.length === 2, '100m 시상대 🥇+20 / 🥈+15');
+    await waitFor(() => pA2.state.game.phase === 'result' && pA2.state.game.results && pB.state.game.phase === 'result', 'players receive 100m result');
+    ok(host.state.participants.find(p => p.id === pidA).score === scoreBeforeOly.find(p => p.id === pidA).score + 20, 'A 개인 점수 +20');
+    ok(host.state.participants.find(p => p.id === pidB).score === scoreBeforeOly.find(p => p.id === pidB).score + 15, 'B 개인 점수 +15');
+    const teamIdA = scoreBeforeOly.find(p => p.id === pidA).teamId;
+    const teamIdB = scoreBeforeOly.find(p => p.id === pidB).teamId;
+    const teamInit = id => teamBeforeOly.find(t => t.id === id).score;
+    const teamNow = id => host.state.teams.find(t => t.id === id).score;
+    if (teamIdA && teamIdB && teamIdA !== teamIdB) {
+      ok(teamNow(teamIdA) === teamInit(teamIdA) + 20 && teamNow(teamIdB) === teamInit(teamIdB) + 15, '소속 팀 점수에도 +20 / +15 자동 합산');
+    }
+    await waitFor(() => pA2.toasts.some(t => t.text.includes('금메달') && t.text.includes('+20')), '금메달 토스트 수신');
+    ok(pB.toasts.some(t => t.text.includes('은메달') && t.text.includes('+15')), '은메달 토스트 수신');
+    ok(pA2.celebrates.length >= 1 && /일송/.test(pA2.celebrates[pA2.celebrates.length - 1].text), '1위 폭죽 celebrate 이벤트');
+
+    /* 23-2b) 100m 결승선 통과 → 제한시간(20초)을 기다리지 않고 즉시 시상식 */
+    res = await emitAck(host, 'host:action', { action: 'olympic:start', payload: { durationMs: 20000, countdownMs: 500 } });
+    ok(res.ok && res.durationMs === 20000, '100m 2회차 시작(제한 20초)');
+    await waitFor(() => pA2.state.game.phase === 'running', '100m round2 running', 3000);
+    const tCross = Date.now();
+    const cross1 = await emitAck(pA2, 'olympic:tap', { seq: Array.from({ length: 30 }, (_, i) => (i % 2 === 0 ? 'L' : 'R')) });
+    ok(cross1.ok && cross1.dist === 60 && cross1.finished === false, '30회 교대 → 60m');
+    const cross2 = await emitAck(pA2, 'olympic:tap', { seq: Array.from({ length: 20 }, (_, i) => (i % 2 === 0 ? 'L' : 'R')) });
+    ok(cross2.ok && cross2.dist === 100 && cross2.finished === true, '50회 교대 → 100m 결승선 통과!');
+    await waitFor(() => host.state.game.phase === 'result' && host.state.game.results, 'finish line ends race early', 2500);
+    ok(Date.now() - tCross < 4000, '20초 제한을 기다리지 않고 결승선 통과 즉시 시상식 (' + (Date.now() - tCross) + 'ms)');
+    ok(host.state.game.results.ranking[0].finished === true && host.state.game.results.ranking[0].dist === 100, '결승선 통과 기록 100m');
+    ok(host.state.game.results.ranking[1].dist === 0 && host.state.game.results.awards.length === 1, '0m 참가자는 시상 제외(금메달 1명)');
+    await emitAck(host, 'host:action', { action: 'olympic:reset', payload: {} });
+    await waitFor(() => pA2.state.game.phase === 'idle', '100m reset idle');
+
+    /* 23-3) 17. 자유형 50m 수영 — 교대 1m / 같은 팔 0.5m */
+    res = await emitAck(host, 'host:action', { action: 'game:select', payload: { type: 'olympic_swim' } });
+    ok(res.ok && res.type === 'olympic_swim', 'select olympic_swim');
+    await waitFor(() => pA2.state.game.type === 'olympic_swim' && pA2.state.game.phase === 'idle', 'swim idle');
+    ok(pA2.state.game.finish === 50, '수영 종료선 50m');
+    res = await emitAck(host, 'host:action', { action: 'olympic:start', payload: { durationMs: 3000, countdownMs: 500 } });
+    ok(res.ok, 'swim start');
+    await waitFor(() => pA2.state.game.phase === 'running', 'swim running', 3000);
+    let swLast = null;
+    for (let i = 0; i < 10; i++) swLast = await emitAck(pA2, 'olympic:tap', { side: i % 2 === 0 ? 'L' : 'R' });
+    ok(swLast.dist === 10 && swLast.alternating === true, '수영 교대 10회 → 10m');
+    const swSame1 = await emitAck(pA2, 'olympic:tap', { side: 'R' });
+    ok(swSame1.alternating === false && swSame1.dist === 10.5, '같은 팔 연속 → 0.5m (10.5m)');
+    const swSame2 = await emitAck(pA2, 'olympic:tap', { side: 'R' });
+    ok(swSame2.alternating === false && swSame2.dist === 11, '같은 팔 연속 2번째 → 11m');
+    for (let i = 0; i < 6; i++) await emitAck(pB, 'olympic:tap', { side: i % 2 === 0 ? 'L' : 'R' });
+    await waitFor(() => host.state.game.phase === 'result' && host.state.game.results, 'swim result', 5000);
+    const rSwim = host.state.game.results;
+    ok(rSwim.ranking[0].name === '일송' && rSwim.ranking[0].dist === 11 && rSwim.awards[0].pts === 20, '수영 1위 일송 11m +20');
+    ok(rSwim.ranking[1].name === '영탁' && rSwim.ranking[1].dist === 6 && rSwim.awards[1].pts === 15, '수영 2위 영탁 6m +15');
+    await emitAck(host, 'host:action', { action: 'olympic:reset', payload: {} });
+    await waitFor(() => pA2.state.game.phase === 'idle', 'swim reset idle');
+
+    /* 23-4) 18. 역도 — 4kg/터치 · 60/100/140/180kg 단계 연출 */
+    res = await emitAck(host, 'host:action', { action: 'game:select', payload: { type: 'olympic_weight' } });
+    ok(res.ok && res.type === 'olympic_weight', 'select olympic_weight');
+    await waitFor(() => pA2.state.game.type === 'olympic_weight' && pA2.state.game.phase === 'idle', 'weight idle');
+    const wToastStart = pA2.toasts.length;
+    res = await emitAck(host, 'host:action', { action: 'olympic:start', payload: { durationMs: 3000, countdownMs: 500 } });
+    ok(res.ok, 'weight start');
+    await waitFor(() => pA2.state.game.phase === 'running', 'weight running', 3000);
+    const wA1 = await emitAck(pA2, 'olympic:tap', { seq: Array(30).fill('T') });
+    ok(wA1.ok && wA1.kg === 120 && wA1.taps === 30 && wA1.milestone === 2, '역도 30타 → 120kg · 60/100 돌파');
+    const wToasts1 = pA2.toasts.slice(wToastStart).map(t => t.text);
+    ok(wToasts1.some(t => t.includes('60kg')) && wToasts1.some(t => t.includes('100kg')) && !wToasts1.some(t => t.includes('140kg')), '60kg 동(🥉) · 100kg 은(🥈) 단계 연출 토스트');
+    const wA2 = await emitAck(pA2, 'olympic:tap', { seq: Array(15).fill('T') });
+    ok(wA2.kg === 180 && wA2.milestone === 4, '45타 → 180kg 신기록 돌파');
+    const wToasts2 = pA2.toasts.slice(wToastStart).map(t => t.text);
+    ok(wToasts2.some(t => t.includes('140kg')) && wToasts2.some(t => t.includes('180kg') && t.includes('신기록')), '140kg 금(🥇) · 180kg 신기록 연출 토스트');
+    const wB = await emitAck(pB, 'olympic:tap', { seq: Array(10).fill('T') });
+    ok(wB.kg === 40 && wB.milestone === 0, 'B 10타 → 40kg (60kg 미달)');
+    await waitFor(() => host.state.game.live && host.state.game.live.length === 2 && host.state.game.live[0].name === '일송' && host.state.game.live[0].kg === 180, 'weight live kg leaderboard');
+    await waitFor(() => host.state.game.phase === 'result' && host.state.game.results, 'weight result', 5000);
+    const rW = host.state.game.results;
+    ok(rW.ranking[0].name === '일송' && rW.ranking[0].kg === 180 && rW.awards[0].pts === 20, '역도 1위 일송 180kg +20');
+    ok(rW.ranking[1].name === '영탁' && rW.ranking[1].kg === 40 && rW.awards[1].pts === 15, '역도 2위 영탁 40kg +15');
+    await emitAck(host, 'host:action', { action: 'olympic:reset', payload: {} });
+    await waitFor(() => pA2.state.game.phase === 'idle', 'weight reset idle');
+
+    /* 23-5) 19. 사이클 — 연타 템포로 속도·거리, 부스트 */
+    res = await emitAck(host, 'host:action', { action: 'game:select', payload: { type: 'olympic_cycle' } });
+    ok(res.ok && res.type === 'olympic_cycle', 'select olympic_cycle');
+    await waitFor(() => pA2.state.game.type === 'olympic_cycle' && pA2.state.game.phase === 'idle', 'cycle idle');
+    res = await emitAck(host, 'host:action', { action: 'olympic:start', payload: { durationMs: 3000, countdownMs: 500 } });
+    ok(res.ok, 'cycle start');
+    await waitFor(() => pA2.state.game.phase === 'running', 'cycle running', 3000);
+    const cA1 = await emitAck(pA2, 'olympic:tap', { seq: Array(6).fill('T') });
+    ok(cA1.ok && cA1.kmh === 72 && cA1.boost === true && cA1.taps === 6, '사이클 6연타 → 최고 속도 72km/h 부스트');
+    ok(typeof cA1.dist === 'number' && cA1.dist < 2, '출발 직후 누적 거리 거의 0');
+    await sleep(300);
+    const cA2 = await emitAck(pA2, 'olympic:tap', { seq: ['T'] });
+    ok(cA2.dist > 3, '0.3초 달린 뒤 거리 누적 (' + cA2.dist + 'm)');
+    const cB1 = await emitAck(pB, 'olympic:tap', { seq: ['T'] });
+    ok(cB1.kmh === 16 && cB1.boost === false, 'B 1연타 → 16km/h (부스트 아님)');
+    await sleep(250);
+    await waitFor(() => host.state.game.live && host.state.game.live.length === 2 && host.state.game.live[0].name === '일송', 'cycle live leaderboard');
+    ok(host.state.game.live[0].dist > host.state.game.live[1].dist && host.state.game.live[0].topKmh === 72 && host.state.game.live[1].taps === 1, 'cycle live: 일송 선두 · 최고 72km/h');
+    await waitFor(() => host.state.game.phase === 'result' && host.state.game.results, 'cycle result', 5000);
+    const rC = host.state.game.results;
+    ok(rC.ranking[0].name === '일송' && rC.ranking[0].kmh === 72 && rC.ranking[0].dist > 10 && rC.awards[0].pts === 20, '사이클 1위 일송 · 최고 72km/h · ' + rC.ranking[0].dist + 'm +20');
+    ok(rC.ranking[1].name === '영탁' && rC.ranking[1].dist > 0 && rC.awards[1].pts === 15, '사이클 2위 영탁 +15');
+    await emitAck(host, 'host:action', { action: 'olympic:reset', payload: {} });
+    await waitFor(() => pA2.state.game.phase === 'idle', 'cycle reset idle');
+
+    /* 23-6) 20. 조정 보트 — 팀 없는 방 → 개인전 모드 자동 전환 */
+    res = await emitAck(host, 'host:action', { action: 'teams:setup', payload: { count: 0 } });
+    ok(res.ok && res.teamCount === 0, 'teams:setup 0 → 팀 해제');
+    await waitFor(() => host.state.teams.length === 0, 'teams cleared');
+    res = await emitAck(host, 'host:action', { action: 'game:select', payload: { type: 'olympic_rowing' } });
+    ok(res.ok && res.type === 'olympic_rowing', 'select olympic_rowing');
+    await waitFor(() => pA2.state.game.type === 'olympic_rowing' && pA2.state.game.phase === 'idle', 'rowing idle');
+    ok(pA2.state.game.mode === 'individual', '팀 없는 방 → 개인전 모드 표시');
+    res = await emitAck(host, 'host:action', { action: 'olympic:start', payload: { durationMs: 3000, countdownMs: 500 } });
+    ok(res.ok && res.mode === 'individual', '조정 개인전 모드 자동 시작');
+    await waitFor(() => pA2.state.game.phase === 'running', 'rowing ind running', 3000);
+    ok(host.state.game.mode === 'individual' && host.state.game.liveTeamMode === false, 'live: 개인전 모드 (개인 보트)');
+    const rA1 = await emitAck(pA2, 'olympic:tap', { seq: Array(10).fill('T') });
+    ok(rA1.dist === 20 && rA1.taps === 10, '개인 보트 10회 → 20m');
+    await emitAck(pB, 'olympic:tap', { seq: Array(4).fill('T') });
+    await waitFor(() => host.state.game.live && host.state.game.live.length === 2 && host.state.game.live[0].name === '일송' && host.state.game.live[0].dist === 20, 'rowing ind live');
+    await waitFor(() => host.state.game.phase === 'result' && host.state.game.results, 'rowing ind result', 5000);
+    const rRi = host.state.game.results;
+    ok(rRi.mode === 'individual' && rRi.ranking[0].name === '일송' && rRi.ranking[0].dist === 20 && rRi.awards[0].pts === 20, '조정 개인전 1위 일송 20m +20');
+    ok(rRi.ranking[1].name === '영탁' && rRi.ranking[1].dist === 8 && rRi.awards[1].pts === 15, '조정 개인전 2위 영탁 8m +15');
+    await emitAck(host, 'host:action', { action: 'olympic:reset', payload: {} });
+    await waitFor(() => pA2.state.game.phase === 'idle', 'rowing ind reset idle');
+
+    /* 23-7) 20. 조정 보트 — 팀이 있는 방 → 팀전 모드 (팀원 평균으로 인원 공정 보정) */
+    const pC = track(await connect());
+    const joinC = await emitAck(pC, 'player:join', { code, name: '민수' });
+    ok(joinC.ok === true, '조정 팀전용 3번째 참가자 민수 입장');
+    const pidC = joinC.pid;
+    res = await emitAck(host, 'host:action', { action: 'teams:setup', payload: { count: 2 } });
+    ok(res.ok && res.teamCount === 2, '3명 → 2팀 재배정');
+    await waitFor(() => host.state.teams.length === 2 && host.state.teams.some(t => t.memberIds.length === 2) && host.state.teams.some(t => t.memberIds.length === 1), '2팀 (2명 팀 · 1명 팀)');
+    const bigTeam = host.state.teams.find(t => t.memberIds.length === 2);
+    const smallTeam = host.state.teams.find(t => t.memberIds.length === 1);
+    const sockByPid = { [pidA]: pA2, [pidB]: pB, [pidC]: pC };
+    const nameByPid = id => host.state.participants.find(p => p.id === id).name;
+    const psBefore = {}; host.state.participants.forEach(p => { psBefore[p.id] = p.score; });
+    const tsBefore = {}; host.state.teams.forEach(t => { tsBefore[t.id] = t.score; });
+    res = await emitAck(host, 'host:action', { action: 'olympic:start', payload: { durationMs: 3000, countdownMs: 500 } });
+    ok(res.ok && res.mode === 'team', '조정 팀전 모드 자동 시작');
+    await waitFor(() => pA2.state.game.phase === 'running', 'rowing team running', 3000);
+    ok(host.state.game.mode === 'team' && host.state.game.liveTeamMode === true, 'live: 팀전 모드 (팀 보트)');
+    await emitAck(sockByPid[bigTeam.memberIds[0]], 'olympic:tap', { seq: Array(20).fill('T') });
+    await emitAck(sockByPid[bigTeam.memberIds[1]], 'olympic:tap', { seq: Array(10).fill('T') });
+    await emitAck(sockByPid[smallTeam.memberIds[0]], 'olympic:tap', { seq: Array(8).fill('T') });
+    await waitFor(() => host.state.game.live && host.state.game.live.length === 2 && host.state.game.live[0].teamId === bigTeam.id && host.state.game.live[0].dist === 30, 'rowing team live: 2명 팀 30m(평균 15회) 선두');
+    ok(host.state.game.live[1].teamId === smallTeam.id && host.state.game.live[1].dist === 16 && host.state.game.live[0].total === 30 && host.state.game.live[0].members === 2, 'live 팀 행: 총합·평균·인원 포함');
+    await waitFor(() => host.state.game.phase === 'result' && host.state.game.results, 'rowing team result', 5000);
+    const rRt = host.state.game.results;
+    ok(rRt.mode === 'team' && rRt.ranking.length === 2, '조정 팀전 결과 2팀');
+    ok(rRt.ranking[0].teamId === bigTeam.id && rRt.ranking[0].avg === 15 && rRt.ranking[0].dist === 30 && rRt.ranking[0].total === 30 && rRt.ranking[0].members === 2, '1위 2명 팀: 평균 15회 → 30m (총 30회 · 2명)');
+    ok(rRt.ranking[1].teamId === smallTeam.id && rRt.ranking[1].avg === 8 && rRt.ranking[1].dist === 16 && rRt.ranking[1].members === 1, '2위 1명 팀: 평균 8회 → 16m (인원 공정 보정)');
+    ok(rRt.awards[0].teamId === bigTeam.id && rRt.awards[0].pts === 20 && rRt.awards[1].teamId === smallTeam.id && rRt.awards[1].pts === 15, '팀 시상대 🥇+20 / 🥈+15');
+    ok(rRt.playerTop && rRt.playerTop.length === 3 && rRt.playerTop[0].taps === 20, '개인 기여 TOP (최고 20회) 포함');
+    await waitFor(() => host.state.teams.find(t => t.id === bigTeam.id).score === tsBefore[bigTeam.id] + 20, '우승 팀 점수 +20 (팀원 수와 무관하게 1회만 적립)');
+    ok(host.state.teams.find(t => t.id === smallTeam.id).score === tsBefore[smallTeam.id] + 15, '2위 팀 점수 +15');
+    for (const pid of bigTeam.memberIds) ok(host.state.participants.find(p => p.id === pid).score === psBefore[pid] + 20, '우승 팀원 개인 점수 +20 (' + nameByPid(pid) + ')');
+    ok(host.state.participants.find(p => p.id === smallTeam.memberIds[0]).score === psBefore[smallTeam.memberIds[0]] + 15, '2위 팀원 개인 점수 +15 (' + nameByPid(smallTeam.memberIds[0]) + ')');
+    await waitFor(() => pA2.state.game.phase === 'result' && pA2.state.game.results, 'players receive rowing team result');
+    ok(pA2.celebrates.length >= 1 && /조정 보트/.test(pA2.celebrates[pA2.celebrates.length - 1].text), '조정 보트 1위 폭죽 celebrate 이벤트');
+
+    /* 23-8) 오류 처리 — 진행 중 재시작 거부 · 올림픽 아닌 게임에서의 요청 거부 */
+    res = await emitAck(host, 'host:action', { action: 'game:select', payload: { type: 'olympic_100m' } });
+    await waitFor(() => host.state.game.type === 'olympic_100m', 'switched to 100m for error tests');
+    res = await emitAck(host, 'host:action', { action: 'olympic:start', payload: { durationMs: 3000, countdownMs: 500 } });
+    ok(res.ok, '오류 테스트용 100m 시작');
+    const dupStart = await emitAck(host, 'host:action', { action: 'olympic:start', payload: { durationMs: 3000, countdownMs: 500 } });
+    ok(dupStart.ok === false && /이미 진행 중/.test(dupStart.error), '진행 중 olympic:start 거부');
+    await emitAck(host, 'host:action', { action: 'game:select', payload: { type: 'ox' } });
+    const notOlyTap = await emitAck(pA2, 'olympic:tap', { side: 'L' });
+    ok(notOlyTap.ok === false && /올림픽 게임이 아니/.test(notOlyTap.error), '올림픽 게임이 아닐 때 olympic:tap 거부');
+    const notOlyStart = await emitAck(host, 'host:action', { action: 'olympic:start', payload: { durationMs: 3000, countdownMs: 500 } });
+    ok(notOlyStart.ok === false, '올림픽 게임이 아닐 때 olympic:start 거부');
+    await emitAck(host, 'host:action', { action: 'game:select', payload: { type: null } });
+    await waitFor(() => host.state.game.type === null, 'back to lobby after olympic tests');
+    console.log('  ✓ 100m 교대/연속(0.5배)/seq 묶음 · 결승선 조기 종료 · 수영 50m · 역도 60/100/140/180kg 연출 · 사이클 72km/h 부스트·거리 · 조정 개인전/팀전 자동 전환(평균 15회=30m vs 8회=16m) · 시상대 +20/+15/+10·팀 합산 OK');
+
     /* ================= 게임 설명서 · 개인전/팀전 구분 ================= */
-    section('23) 게임 설명서 · 개인전/팀전 구분 — 15종 데이터 · 배지/필터 UI 마크업 · GAME_GUIDE.md · v1.2.0');
-    ok(health.version === '1.2.0', 'health reports version 1.2.0');
+    section('24) 게임 설명서 · 개인전/팀전 구분 — 20종 데이터 · 배지/필터 UI 마크업 · GAME_GUIDE.md · v1.3.0');
+    ok(health.version === '1.3.0', 'health reports version 1.3.0');
     const rHostGuide = await httpGet('/host');
     const hostHtml = rHostGuide.body.toString();
     ok(hostHtml.includes('id="guide-btn"') && hostHtml.includes('data-action="ui:guide-open"') && hostHtml.includes('📖 설명서'), '/host 상단에 📖 설명서 버튼');
@@ -842,7 +1074,7 @@ async function main() {
     ok(DATA.GAME_GUIDE && typeof DATA.GAME_GUIDE === 'object', 'games_data.js exports GAME_GUIDE');
     ok(DATA.MODE_LABELS && DATA.MODE_LABELS.solo === '개인전' && DATA.MODE_LABELS.team === '팀전' && DATA.MODE_LABELS.both === '개인·팀', 'MODE_LABELS 3종');
     const guideKeys = DATA.GAME_LIST.map(g => g.key);
-    ok(Object.keys(DATA.GAME_GUIDE).length === 15 && guideKeys.every(k => DATA.GAME_GUIDE[k]), '15종 모두 설명서 항목 존재');
+    ok(Object.keys(DATA.GAME_GUIDE).length === 20 && guideKeys.every(k => DATA.GAME_GUIDE[k]), '20종 모두 설명서 항목 존재');
     const guideMissing = [];
     for (const k of guideKeys) {
       const gd = DATA.GAME_GUIDE[k];
@@ -852,15 +1084,16 @@ async function main() {
     ok(guideMissing.length === 0, '모든 게임 설명서 필드(mode·summary·player·host·scoring·time·tip) 채워짐' + (guideMissing.length ? ' — ' + guideMissing.join(',') : ''));
     const byMode = { solo: [], team: [], both: [] };
     guideKeys.forEach(k => byMode[DATA.GAME_GUIDE[k].mode].push(k));
-    ok(byMode.solo.length === 11 && byMode.team.length === 2 && byMode.both.length === 2, `분류 11/2/2 (${byMode.team.join(',')} / ${byMode.both.join(',')})`);
-    ok(byMode.team.includes('charades') && byMode.team.includes('teambuild') && byMode.both.includes('speedtap') && byMode.both.includes('roulette'), '팀전=몸으로 말해요·팀 빌딩 / 개인·팀=광속 연타·룰렛');
+    ok(byMode.solo.length === 11 && byMode.team.length === 3 && byMode.both.length === 6, `분류 11/3/6 (${byMode.team.join(',')} / ${byMode.both.join(',')})`);
+    ok(byMode.team.includes('charades') && byMode.team.includes('teambuild') && byMode.team.includes('olympic_rowing') && ['speedtap', 'roulette', 'olympic_100m', 'olympic_swim', 'olympic_weight', 'olympic_cycle'].every(k => byMode.both.includes(k)) && byMode.solo.includes('lucky'), '팀전=몸으로 말해요·팀 빌딩·조정 보트 / 개인·팀=광속 연타·룰렛 + 올림픽 4종(100m·수영·역도·사이클)');
     const fs = require('fs');
     const mdPath = path.join(ROOT, 'GAME_GUIDE.md');
     ok(fs.existsSync(mdPath), 'GAME_GUIDE.md 파일 존재');
     const md = fs.readFileSync(mdPath, 'utf8');
-    ok(DATA.GAME_LIST.every(g => md.includes(g.name)), 'GAME_GUIDE.md에 15종 게임 이름 모두 포함');
+    ok(DATA.GAME_LIST.every(g => md.includes(g.name)), 'GAME_GUIDE.md에 20종 게임 이름 모두 포함');
     ok(md.includes('개인전') && md.includes('팀전') && md.includes('개인·팀'), 'GAME_GUIDE.md 개인전/팀전/개인·팀 구분 포함');
-    console.log('  ✓ GAME_GUIDE 15종 · 11 개인전 / 2 팀전 / 2 개인·팀 · 설명서 모달 마크업 · GAME_GUIDE.md · v1.2.0 OK');
+    ok(md.includes('20종') && md.includes('1.3.0') && md.includes('🏅'), 'GAME_GUIDE.md 20종 · v1.3.0 · 올림픽 구분 표기');
+    console.log('  ✓ GAME_GUIDE 20종 · 11 개인전 / 3 팀전 / 6 개인·팀 · 설명서 모달 마크업 · GAME_GUIDE.md · v1.3.0 OK');
 
     console.log('\n==============================================================');
     console.log(` ✅ 전체 통과: ${passed}개 검증 · 실패 0건`);

@@ -1,6 +1,6 @@
 /* =====================================================================
  *  MC 파티 스테이지 — 진행자(MC) / 빔프로젝터 화면 컨트롤러
- *  Socket.IO 실시간 동기화 · 15종 게임 스테이지 렌더링
+ *  Socket.IO 실시간 동기화 · 20종 게임 스테이지 렌더링 (15종 + 🏅 올림픽 연타 5종)
  * ===================================================================== */
 (function () {
   'use strict';
@@ -347,6 +347,10 @@
         const sel = $('ctl-speedtap-dur');
         return act('speedtap:start', { durationMs: Number(sel ? sel.value : 10) * 1000 });
       }
+      case 'olympic:start': {
+        const sel = $('ctl-olympic-dur');
+        return act('olympic:start', { durationMs: Number(sel ? sel.value : 10) * 1000 });
+      }
       case 'ox:start':
       case 'ox:next': {
         const sel = $('ctl-ox-time');
@@ -417,7 +421,7 @@
   });
 
   /* =================================================================
-   *  게임 설명서 모달 — 15종 요약 · 개인전/팀전/개인·팀 필터 · 빠른 시작
+   *  게임 설명서 모달 — 20종 요약 · 개인전/팀전/개인·팀 필터 · 빠른 시작
    * ================================================================= */
   function openGuide() {
     guideFilter = 'all';
@@ -930,11 +934,16 @@
   function renderGameBar() {
     const bar = $('game-bar');
     if (!gameBarBuilt) {
-      let html = `<button class="game-btn lobby-btn" data-action="game:select" data-payload='{"type":null}' data-game="lobby"><span class="no">대기</span><span class="ic">📱</span><span>대기 화면</span></button>`;
-      html += GAMES.map(g => {
+      const gameBtn = g => {
         const gm = gameMode(g.key);
-        return `<button class="game-btn" data-action="game:select" data-payload='{"type":"${g.key}"}' data-game="${g.key}" data-mode="${gm}" title="${esc(g.name)} — ${esc(g.desc)} (${modeLabel(g.key)})"><span class="no">${g.no}</span><span class="ic">${g.icon}</span><span class="gname">${esc(g.short)}</span><span class="mode-badge mode-${gm}">${modeLabel(g.key)}</span></button>`;
-      }).join('');
+        return `<button class="game-btn${g.no > 15 ? ' olympic-btn' : ''}" data-action="game:select" data-payload='{"type":"${g.key}"}' data-game="${g.key}" data-mode="${gm}" title="${esc(g.name)} — ${esc(g.desc)} (${modeLabel(g.key)})"><span class="no">${g.no}</span><span class="ic">${g.icon}</span><span class="gname">${esc(g.short)}</span><span class="mode-badge mode-${gm}">${modeLabel(g.key)}</span></button>`;
+      };
+      const mainGames = GAMES.filter(g => g.no <= 15);
+      const olympicGames = GAMES.filter(g => g.no > 15);
+      let html = `<div class="game-row game-row-main"><button class="game-btn lobby-btn" data-action="game:select" data-payload='{"type":null}' data-game="lobby"><span class="no">대기</span><span class="ic">📱</span><span>대기 화면</span></button>` + mainGames.map(gameBtn).join('') + `</div>`;
+      if (olympicGames.length) {
+        html += `<div class="game-row game-row-olympic"><div class="game-group-label" title="16~20번 올림픽 연타 5종 — 금·은·동 시상대"><span class="gg-ic">🏅</span><span class="gg-text"><b>올림픽 연타 5종</b><small>100m 달리기 · 자유형 수영 · 역도 · 사이클 · 조정 보트</small></span></div>` + olympicGames.map(gameBtn).join('') + `</div>`;
+      }
       bar.innerHTML = html;
       gameBarBuilt = true;
     }
@@ -962,6 +971,11 @@
       case 'secret': html = stageSecret(g); break;
       case 'telepathy': html = stageTelepathy(g); break;
       case 'teambuild': html = stageTeambuild(g); break;
+      case 'olympic_100m':
+      case 'olympic_swim':
+      case 'olympic_weight':
+      case 'olympic_cycle':
+      case 'olympic_rowing': html = stageOlympic(g); break;
       default: html = stageLobby();
     }
     if (state.locked) {
@@ -1001,6 +1015,11 @@
       case 'telepathy': return [t, p, g.round].join('|');
       case 'teambuild': return [t, p, state.teams.length].join('|');
       case 'cards': return [t, p, g.total].join('|');
+      case 'olympic_100m':
+      case 'olympic_swim':
+      case 'olympic_weight':
+      case 'olympic_cycle':
+      case 'olympic_rowing': return [t, p, Math.round((g.durationMs || 10000) / 1000)].join('|');
       default: return [t, p].join('|');
     }
   }
@@ -1017,7 +1036,7 @@
       <div class="pill-list" style="margin-top:10px">
         <span class="pill">① 폰 카메라 앱 열기</span><span class="pill">② QR 스캔</span><span class="pill">③ 닉네임 입력 → 입장!</span>
       </div>
-      <p class="stage-sub">앱 설치·회원가입 없이 1초 입장 · 지금 <b class="mint-text">${cs}명</b> 접속 · 아래 15개 게임 버튼 중 하나를 누르면 모두의 폰이 즉시 전환!</p>
+      <p class="stage-sub">앱 설치·회원가입 없이 1초 입장 · 지금 <b class="mint-text">${cs}명</b> 접속 · 아래 20개 게임 버튼 중 하나를 누르면 모두의 폰이 즉시 전환!</p>
       ${state.winner ? `<div class="solved-banner">🏆 우승: ${esc(state.winner.name)} (${state.winner.score}점)</div>` : ''}`;
   }
 
@@ -1250,6 +1269,129 @@
   }
 
   /* =================================================================
+   *  🏅 올림픽 연타 5종 스테이지
+   * ================================================================= */
+  const OLYMPIC_UI = {
+    olympic_100m: {
+      icon: '🏃', title: '올림픽 100m 달리기', unit: 'm',
+      countdown: '3 · 2 · 1 후 모두의 트랙이 열립니다! 왼발·오른발 교대 연타!',
+      runningNote: '🏃 육상 트랙 100m — 왼발·오른발 교대 연타! 같은 발 연속은 0.5배 · 먼저 100m를 넘으면 바로 시상식!',
+      idle: '하객 모두 [왼발]·[오른발]을 번갈아 연타! 같은 발을 연속으로 누르면 0.5배로 느려지고, 번갈아 누르면 전속력(2m)으로 달려요. 먼저 100m 결승선을 통과하거나 제한시간이 끝나면 🥇🥈🥉 시상식이 열립니다.'
+    },
+    olympic_swim: {
+      icon: '🏊', title: '자유형 50m 수영', unit: 'm',
+      countdown: '3 · 2 · 1 후 입수! 왼팔·오른팔 교대 스트로크!',
+      runningNote: '🏊 자유형 50m — 왼팔·오른팔 교대 스트로크! 같은 팔 연속은 0.5배 · 먼저 50m를 터치하면 바로 시상식!',
+      idle: '하객 모두 [왼팔]·[오른팔]을 번갈아 연타! 같은 팔을 연속으로 누르면 0.5배로 느려지고, 번갈아 누르면 전속력(1m)으로 헤엄쳐요. 먼저 50m를 터치하거나 제한시간이 끝나면 🥇🥈🥉 시상식!'
+    },
+    olympic_weight: {
+      icon: '🏋️', title: '역도 들어올리기', unit: 'kg',
+      countdown: '3 · 2 · 1 후 바벨을 들어올리세요!',
+      runningNote: '🏋️ 바벨 연타 1회 = 4kg · 60kg 🥉 → 100kg 🥈 → 140kg 🥇 → 180kg 🔥신기록!',
+      idle: '하객 모두 화면의 바벨 버튼을 고속 연타! 터치 1회마다 4kg씩 무게가 올라가고 게이지가 차오릅니다. 60kg 🥉 → 100kg 🥈 → 140kg 🥇 → 180kg 신기록을 넘기면 단계별 축하 연출!'
+    },
+    olympic_cycle: {
+      icon: '🚴', title: '사이클 스프린트', unit: 'm',
+      countdown: '3 · 2 · 1 후 출발! 페달을 계속 밟으세요!',
+      runningNote: '🚴 페달 연타 템포로 속도(km/h) 상승 · 48km/h 이상 부스트 ⚡ · 손을 멈추면 감속!',
+      idle: '하객 모두 [페달] 버튼을 연타! 연타가 이어지면 속도가 붙어 부스트가 켜지고, 손을 멈추면 초당 40km/h씩 줄어듭니다. 최고 72km/h로 가장 멀리 달린 사람이 금메달!'
+    },
+    olympic_rowing: {
+      icon: '🚣', title: '조정 보트 레이스', unit: 'm',
+      countdown: '3 · 2 · 1 후 출발! 팀원 모두 함께 노를 저으세요!',
+      runningNote: '🚣 노 젓기 연타! 팀전 모드는 팀원 평균 연타로 보트가 전진해요(인원이 달라도 공정!).',
+      idle: '팀이 나뉜 방에서는 팀별 보트가 팀원들의 노 젓기 평균(총합÷인원)으로 전진하는 팀 대항 레이스! 팀이 없는 방에서는 개인 보트 TOP 8로 자동 전환됩니다. (노 젓기 1회 = 2m, 0회는 제외)'
+    }
+  };
+  const isOlympicType = t => Object.prototype.hasOwnProperty.call(OLYMPIC_UI, t);
+
+  function olyValueText(t, r) {
+    if (t === 'olympic_weight') return `${Math.round(r.kg || 0)}kg`;
+    if (t === 'olympic_cycle') return `${(r.dist || 0).toFixed(1)}m · 최고 ${r.kmh || r.topKmh || 0}km/h`;
+    if (t === 'olympic_rowing' && r.avg != null) return `평균 ${r.avg}회 · ${(r.dist || 0).toFixed(1)}m`;
+    return `${(r.dist || 0).toFixed(1)}m`;
+  }
+
+  function olyLaneHTML(t, g, r, i) {
+    const rk = i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : (i + 1) + '위';
+    const team = state.teams.find(x => x.id === r.teamId);
+    const color = r.color || (team && team.color);
+    const dot = color ? `<span class="ol-dot" style="background:${color}"></span>` : '';
+    let track, val;
+    if (t === 'olympic_weight') {
+      const kg = Math.round(r.kg || 0);
+      track = `<div class="ol-track weight"><div class="ol-fill" style="width:${Math.min(100, Math.round(kg / 200 * 100))}%"></div><div class="ol-ticks"></div></div>`;
+      val = `${kg}kg<small>${r.taps}회 터치</small>`;
+    } else if (t === 'olympic_cycle') {
+      const pct = Math.max(2, Math.min(96, Math.round((r.dist || 0) / 160 * 100)));
+      const boost = (r.kmh || 0) >= 48;
+      track = `<div class="ol-track road"><span class="ol-runner" style="left:${pct}%">🚴</span></div>`;
+      val = `${(r.dist || 0).toFixed(1)}m<small class="${boost ? 'ol-boost' : ''}">${r.kmh || 0} km/h${boost ? ' ⚡' : ''}</small>`;
+    } else if (t === 'olympic_rowing') {
+      const pct = Math.max(2, Math.min(96, Math.round((r.dist || 0) / 80 * 100)));
+      track = `<div class="ol-track pool"><span class="ol-runner" style="left:${pct}%">🚣</span></div>`;
+      val = g.mode === 'team'
+        ? `${(r.dist || 0).toFixed(1)}m<small>총 ${r.total}회 · 평균 ${r.avg}회 · ${r.members}명</small>`
+        : `${(r.dist || 0).toFixed(1)}m<small>${r.taps}회 노 젓기</small>`;
+    } else {
+      const finish = g.finish || (t === 'olympic_swim' ? 50 : 100);
+      const pct = Math.max(2, Math.min(96, Math.round((r.dist || 0) / finish * 100)));
+      const swim = t === 'olympic_swim';
+      track = `<div class="ol-track ${swim ? 'pool' : 'track'}"><div class="ol-ticks"></div><div class="ol-flag"></div><span class="ol-runner" style="left:${pct}%">${swim ? '🏊' : '🏃'}</span></div>`;
+      val = `${(r.dist || 0).toFixed(1)}/${finish}m<small>${r.taps}터치</small>`;
+    }
+    return `<div class="oly-lane ${i === 0 ? 'top1' : ''}"><span class="ol-rank">${rk}</span><span class="ol-name">${dot}${esc(r.name)}</span>${track}<span class="ol-val">${val}</span></div>`;
+  }
+
+  function olyPodiumHTML(t, res) {
+    const aw = res.awards || [];
+    const order = [[1, 'silver', '🥈'], [0, 'gold', '🥇'], [2, 'bronze', '🥉']];
+    return `<div class="oly-podium">` + order.map(([idx, cls, medal]) => {
+      const a = aw[idx];
+      if (!a) return `<div class="oly-step ${cls} empty"><div class="op-medal">${medal}</div><div class="op-name">—</div></div>`;
+      return `<div class="oly-step ${cls}"><div class="op-medal">${medal}</div><div class="op-name">${esc(a.name)}</div><div class="op-val">${olyValueText(t, a)}</div><div class="op-pts">+${a.pts}점</div></div>`;
+    }).join('') + `</div>`;
+  }
+
+  function stageOlympic(g) {
+    const t = g.type;
+    const M = OLYMPIC_UI[t];
+    const modeBadge = t === 'olympic_rowing'
+      ? `<span class="badge ${g.mode === 'team' ? 'mint' : ''}">${g.mode === 'team' ? '🚣 팀전 모드' : '🚣 개인전 모드'}</span>`
+      : '';
+    const head = `<div class="stage-head"><span class="stage-icon">${M.icon}</span><span class="stage-title">${M.title}</span><span class="badge">${g.round}회차</span>${modeBadge}</div>`;
+
+    if (g.phase === 'countdown') {
+      return `${head}<div class="stage-sub">${M.countdown}</div><div class="countdown-huge" id="dyn-cd">3</div><p class="stage-sub">${Math.round((g.durationMs || 10000) / 1000)}초 레이스 · 준비!</p>`;
+    }
+    if (g.phase === 'running') {
+      const rows = g.live || [];
+      const lanes = rows.length
+        ? rows.map((r, i) => olyLaneHTML(t, g, r, i)).join('')
+        : `<div class="muted" style="padding:14px">${t === 'olympic_rowing' ? '아직 노 젓기가 없어요! 모두 폰을 연타 중…' : '아직 터치가 없어요! 모두 폰을 연타 중…'}</div>`;
+      return `${head}<div class="oly-lanes">${lanes}</div>
+        <div class="stage-sub">${M.runningNote}</div>
+        <div class="timerbar" style="max-width:900px"><i id="dyn-progress" style="width:100%"></i></div>
+        <p class="stage-sub">남은 시간 <b class="gold-text" id="dyn-remain">--</b></p>`;
+    }
+    if (g.phase === 'result' && g.results) {
+      const res = g.results;
+      const rows = (res.top10 || []).slice(0, 10).map(r => {
+        const rk = r.rank === 1 ? '🥇' : r.rank === 2 ? '🥈' : r.rank === 3 ? '🥉' : r.rank + '위';
+        const team = state.teams.find(x => x.id === r.teamId);
+        const dot = res.mode === 'team' && r.color ? `<span class="ol-dot" style="background:${r.color}"></span>` : '';
+        return `<div class="rank-row ${r.rank <= 3 ? 'top' + r.rank : ''}"><span class="rk">${rk}</span><span class="nm">${dot}${esc(r.name)}${res.mode !== 'team' && team ? ` <small class="muted">${esc(team.name)}</small>` : ''}</span><span class="val">${olyValueText(t, r)}</span></div>`;
+      }).join('');
+      const extra = res.mode === 'team' && res.playerTop && res.playerTop.length
+        ? `<div class="pill-list" style="margin-top:8px"><span class="badge mint">개인 기여 TOP</span>${res.playerTop.slice(0, 5).map(x => `<span class="pill">${esc(x.name)}${x.teamName ? ' (' + esc(x.teamName) + ')' : ''} · ${x.taps}회</span>`).join('')}</div>`
+        : '';
+      return `${head}<div class="stage-sub">${res.mode === 'team' ? '🚣 팀 보트 결과 — 팀원 평균 연타로 순위를 매겼어요! (1~3위 팀 +20 / +15 / +10점)' : '🏁 시상대 — 거리·무게 순 1~3위 +20 / +15 / +10점'}</div>${olyPodiumHTML(t, res)}<div class="ranking">${rows || '<div class="muted">기록이 없어요</div>'}</div>${extra}`;
+    }
+    return `${head}<div class="prompt-emoji">${M.icon}</div><p class="stage-sub">${M.idle}</p>
+      <div class="pill-list"><span class="pill">제한시간 8·10·15초</span><span class="pill">🥇 +20점</span><span class="pill">🥈 +15점</span><span class="pill">🥉 +10점</span>${t === 'olympic_rowing' ? '<span class="pill">팀 있으면 자동 팀전 모드</span><span class="pill">팀 없으면 개인 보트 TOP 8</span>' : '<span class="pill">0회 기록은 제외</span>'}</div>`;
+  }
+
+  /* =================================================================
    *  컨트롤(하단 조작 바) HTML
    * ================================================================= */
   function btn(label, action, cls, payload, disabled) {
@@ -1354,8 +1496,19 @@
           ${btn('🥂 건배사 주사위', 'teambuild:roll', 'btn-mint', { dice: 'cheers' })}
           ${btn('📝 주사위 문항 편집', 'ui:content-edit', 'btn-ghost', { game: 'dice' })}
           ${btn('↺ 초기화', 'teambuild:reset', 'btn-ghost')}`;
+      case 'olympic_100m':
+      case 'olympic_swim':
+      case 'olympic_weight':
+      case 'olympic_cycle':
+      case 'olympic_rowing': {
+        const dur = Math.round((g.durationMs || 10000) / 1000);
+        return `<label class="clabel">제한시간</label>
+          <select id="ctl-olympic-dur" class="select" ${p === 'countdown' || p === 'running' ? 'disabled' : ''}>${[8, 10, 15].map(n => opt(n, n + '초', n === dur)).join('')}</select>
+          ${btn('🏁 시작', 'olympic:start', 'btn-gold btn-lg', null, p === 'countdown' || p === 'running')}
+          ${btn('↺ 초기화', 'olympic:reset', 'btn-ghost')}`;
+      }
       default:
-        return `<span class="clabel">아래 15개 게임 버튼 중 하나를 누르면 모든 참가자 폰이 즉시 그 게임으로 바뀝니다 · 참가자가 모이면 시작하세요!</span>${btn('📝 문항 편집 · 수량', 'ui:content-edit', 'btn-gold', { game: null })}${btn('🎉 축하 폭죽', 'ui:celebrate', 'btn-ghost')}`;
+        return `<span class="clabel">아래 20개 게임 버튼 중 하나를 누르면 모든 참가자 폰이 즉시 그 게임으로 바뀝니다 · 참가자가 모이면 시작하세요!</span>${btn('📝 문항 편집 · 수량', 'ui:content-edit', 'btn-gold', { game: null })}${btn('🎉 축하 폭죽', 'ui:celebrate', 'btn-ghost')}`;
     }
   }
 
@@ -1457,6 +1610,16 @@
       const rem = Math.max(0, g.endsAt - now);
       const el = $('dyn-remain'); if (el) el.textContent = Math.ceil(rem / 1000);
       const pb = $('dyn-progress'); if (pb) pb.style.width = Math.round(rem / (g.durationSec * 1000) * 100) + '%';
+    }
+    if (isOlympicType(g.type)) {
+      if (g.phase === 'countdown') {
+        const el = $('dyn-cd'); if (el) el.textContent = Math.max(1, Math.ceil((g.startsAt - now) / 1000));
+      }
+      if (g.phase === 'running') {
+        const rem = Math.max(0, g.endsAt - now);
+        const el = $('dyn-remain'); if (el) el.textContent = (rem / 1000).toFixed(1) + '초';
+        const pb = $('dyn-progress'); if (pb) pb.style.width = Math.round(rem / (g.durationMs || 10000) * 100) + '%';
+      }
     }
     if (g.type === 'lucky' && g.phase === 'drawing') {
       if (now - luckyRollAt > 70) {

@@ -1,7 +1,7 @@
 {
   "name": "mc-party-qr-server",
-  "version": "1.2.0",
-  "description": "QR 동시접속 15종 레크리에이션·추첨 실시간 멀티플레이 웹앱 (Node.js + Express + Socket.IO)",
+  "version": "1.3.0",
+  "description": "QR 동시접속 20종 레크리에이션·추첨 실시간 멀티플레이 웹앱 (Node.js + Express + Socket.IO) — 올림픽 연타 5종 포함",
   "main": "server.js",
   "private": true,
   "scripts": {

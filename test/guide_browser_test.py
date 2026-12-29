@@ -1,9 +1,9 @@
 # -*- coding: utf-8 -*-
 """
 MC 파티 스테이지 — 게임 설명서 · 개인전/팀전 구분 Playwright(Chromium) E2E 검증
-  · 진행자 화면(/host) 하단 15종 게임 버튼에 개인전/팀전/개인·팀 배지 표시 확인
+  · 진행자 화면(/host) 하단 20종 게임 버튼(15종 + 🏅 올림픽 연타 5종 구분 줄)에 개인전/팀전/개인·팀 배지 표시 확인
   · 헤더 [📖 설명서] 버튼 → 설명서 모달 열림 · 전체/개인전/팀전/개인·팀 필터 탭
-  · 15종 카드(한 줄 요약 · 하객/진행자/점수/시간 · 멘트 · 바로 시작) · 현재 게임 하이라이트
+  · 20종 카드(한 줄 요약 · 하객/진행자/점수/시간 · 멘트 · 바로 시작) · 현재 게임 하이라이트
   · 빠른 실행(바로 시작 ▶) → 모달 닫히고 해당 게임으로 즉시 전환
   · 모바일 390px: 필터 탭·버튼 44px 이상 · 가로 넘침 없음
   · 스크린샷: downloads/qr_game_guide_host.png · downloads/qr_game_guide_modal.png
@@ -115,17 +115,29 @@ def main():
                 key: b.dataset.game, badge: (b.querySelector('.mode-badge') || {}).textContent || '',
                 h: Math.round((b.querySelector('.mode-badge') || {getBoundingClientRect: () => ({height: 0})}).getBoundingClientRect().height)
             }))""")
-            ok(len(badges) == 15, '게임 선택 버튼 15종 모두 존재')
-            ok(all(b['badge'] for b in badges), '15종 게임 버튼 모두에 개인전/팀전 배지 표시')
+            ok(len(badges) == 20, '게임 선택 버튼 20종 모두 존재')
+            ok(all(b['badge'] for b in badges), '20종 게임 버튼 모두에 개인전/팀전 배지 표시')
             cnt = {'개인전': 0, '팀전': 0, '개인·팀': 0}
             for b in badges:
                 cnt[b['badge']] = cnt.get(b['badge'], 0) + 1
-            ok(cnt == {'개인전': 11, '팀전': 2, '개인·팀': 2}, f'게임 버튼 배지 집계: {cnt}')
+            ok(cnt == {'개인전': 11, '팀전': 3, '개인·팀': 6}, f'게임 버튼 배지 집계: {cnt}')
             bmap = {b['key']: b['badge'] for b in badges}
             ok(bmap['ox'] == '개인전' and bmap['charades'] == '팀전' and bmap['teambuild'] == '팀전'
                and bmap['speedtap'] == '개인·팀' and bmap['roulette'] == '개인·팀',
                '대표 배지 확인 — OX 개인전 · 몸으로 말해요/팀 빌딩 팀전 · 광속 연타/룰렛 개인·팀')
+            ok(bmap['olympic_100m'] == '개인·팀' and bmap['olympic_swim'] == '개인·팀' and bmap['olympic_weight'] == '개인·팀'
+               and bmap['olympic_cycle'] == '개인·팀' and bmap['olympic_rowing'] == '팀전',
+               '올림픽 5종 배지 — 100m·수영·역도·사이클 개인·팀 / 조정 보트 팀전')
+            # 🏅 올림픽 연타 5종 구분 줄
+            oly_label = host.inner_text('#game-bar .game-group-label').strip()
+            ok('올림픽 연타 5종' in oly_label, f'게임 바에 올림픽 구분 라벨 표시: {oly_label!r}')
+            oly_btns = host.evaluate("""() => Array.from(document.querySelectorAll('#game-bar .game-row-olympic .game-btn')).map(b => b.dataset.game)""")
+            ok(oly_btns == ['olympic_100m', 'olympic_swim', 'olympic_weight', 'olympic_cycle', 'olympic_rowing'],
+               f'올림픽 구분 줄에 16~20번 5버튼 배치: {oly_btns}')
             ok(all(b['h'] >= 11 for b in badges), f'게임 버튼 배지 모두 보이는 크기 (최소 높이 {min(b["h"] for b in badges)}px)')
+            bar_bottom = host.evaluate("() => Math.round(document.getElementById('game-bar').getBoundingClientRect().bottom)")
+            vh = host.evaluate("() => window.innerHeight")
+            ok(abs(bar_bottom - vh) <= 2, f'20종 2줄 게임 바가 1440x900 화면 안에 잘리지 않고 표시 (bottom {bar_bottom} / {vh})')
             ok(host.evaluate("() => document.documentElement.scrollWidth - window.innerWidth") <= 1, '데스크톱 1440px 가로 넘침 없음')
 
             # 현재 게임을 하나 선택(첫 카드가 하이라이트되도록 1번 럭키 추첨) 후 배지 화면 스크린샷
@@ -143,14 +155,14 @@ def main():
             ok(host.evaluate("() => document.getElementById('guide-modal').querySelector('.guide-box').scrollTop") == 0, '설명서 모달은 맨 위부터 표시')
 
             tabs = host.evaluate("""() => Array.from(document.querySelectorAll('#guide-filters .guide-tab')).map(t => t.textContent.replace(/\\s+/g, ' ').trim())""")
-            ok(len(tabs) == 4 and '전체 15' in tabs[0] and '개인전 11' in tabs[1] and '팀전 2' in tabs[2] and '개인·팀 2' in tabs[3],
+            ok(len(tabs) == 4 and '전체 20' in tabs[0] and '개인전 11' in tabs[1] and '팀전 3' in tabs[2] and '개인·팀 6' in tabs[3],
                f'필터 탭 4종(전체/개인전/팀전/개인·팀) + 개수 표시: {tabs}')
 
             cards = modal_cards(host)
-            ok(len(cards) == 15, '전체 필터 → 설명서 카드 15종')
+            ok(len(cards) == 20, '전체 필터 → 설명서 카드 20종')
             ok(all(c['summary'] and len(c['summary']) > 10 and c['rows'] == 4 and c['tip'] and c['run'] for c in cards),
-               '15종 카드 모두 한 줄 요약 · 4행(하객/진행자/점수/시간) · 현장 멘트 · 빠른 실행 버튼 포함')
-            ok(all(c['badge'] in ('개인전', '팀전', '개인·팀') for c in cards), '15종 카드 모두 개인전/팀전/개인·팀 배지 표시')
+               '20종 카드 모두 한 줄 요약 · 4행(하객/진행자/점수/시간) · 현장 멘트 · 빠른 실행 버튼 포함')
+            ok(all(c['badge'] in ('개인전', '팀전', '개인·팀') for c in cards), '20종 카드 모두 개인전/팀전/개인·팀 배지 표시')
             cur = [c for c in cards if c['current']]
             ok(len(cur) == 1 and cur[0]['key'] == 'lucky', f'현재 선택 중인 게임 자동 하이라이트: {cur[0]["name"] if cur else None}')
             ok('지금 진행 중' in host.inner_text('#guide-list [data-guide="lucky"]'), '현재 게임 카드에 "▶ 지금 진행 중" 표시 + [이 게임으로 ▶]')
@@ -162,10 +174,10 @@ def main():
 
             # ---------- 필터 탭 ----------
             host.click('#guide-filters .guide-tab[data-payload*="team"]')
-            host.wait_for_function("document.querySelectorAll('#guide-list .guide-card').length === 2", timeout=4000)
+            host.wait_for_function("document.querySelectorAll('#guide-list .guide-card').length === 3", timeout=4000)
             team_cards = modal_cards(host)
-            ok(sorted(c['name'] for c in team_cards) == sorted(['몸으로 말해요', '랜덤 팀 빌딩·주사위']) and all(c['badge'] == '팀전' for c in team_cards),
-               '팀전 필터 → 몸으로 말해요 · 랜덤 팀 빌딩·주사위 2종 (모두 팀전 배지)')
+            ok(sorted(c['name'] for c in team_cards) == sorted(['몸으로 말해요', '랜덤 팀 빌딩·주사위', '조정 보트 레이스']) and all(c['badge'] == '팀전' for c in team_cards),
+               '팀전 필터 → 몸으로 말해요 · 랜덤 팀 빌딩·주사위 · 조정 보트 레이스 3종 (모두 팀전 배지)')
             ok(host.get_attribute('#guide-filters .guide-tab.active', 'data-payload') == '{"filter":"team"}', '팀전 탭 활성 표시')
 
             host.click('#guide-filters .guide-tab[data-payload*="solo"]')
@@ -175,14 +187,14 @@ def main():
                '개인전 필터 → 11종 (모두 개인전 배지, 현재 게임 lucky 카드 하이라이트 유지)')
 
             host.click('#guide-filters .guide-tab[data-payload*="both"]')
-            host.wait_for_function("document.querySelectorAll('#guide-list .guide-card').length === 2", timeout=4000)
+            host.wait_for_function("document.querySelectorAll('#guide-list .guide-card').length === 6", timeout=4000)
             both_cards = modal_cards(host)
-            ok(sorted(c['name'] for c in both_cards) == sorted(['황금 룰렛 돌리기', '10초 광속 연타 배틀']) and all(c['badge'] == '개인·팀' for c in both_cards) and not any(c['current'] for c in both_cards),
-               '개인·팀 필터 → 황금 룰렛 돌리기 · 10초 광속 연타 배틀 2종 (현재 게임 lucky 는 숨김)')
+            ok(sorted(c['name'] for c in both_cards) == sorted(['황금 룰렛 돌리기', '10초 광속 연타 배틀', '올림픽 100m 달리기', '자유형 50m 수영', '역도 들어올리기', '사이클 스프린트']) and all(c['badge'] == '개인·팀' for c in both_cards) and not any(c['current'] for c in both_cards),
+               '개인·팀 필터 → 황금 룰렛 · 광속 연타 + 올림픽 4종(100m·수영·역도·사이클) = 6종 (현재 게임 lucky 는 숨김)')
 
             host.click('#guide-filters .guide-tab[data-payload*="all"]')
-            host.wait_for_function("document.querySelectorAll('#guide-list .guide-card').length === 15", timeout=4000)
-            ok(len(modal_cards(host)) == 15, '전체 필터로 복귀 → 15종')
+            host.wait_for_function("document.querySelectorAll('#guide-list .guide-card').length === 20", timeout=4000)
+            ok(len(modal_cards(host)) == 20, '전체 필터로 복귀 → 20종')
 
             # ---------- 빠른 실행: 설명서에서 몸으로 말해요 시작 ----------
             host.click('#guide-list [data-guide="charades"] .guide-run')
@@ -225,10 +237,10 @@ def main():
             create_room(mhost)
             wait_sel(mhost, '#guide-btn')
             mb = mhost.evaluate("""() => Array.from(document.querySelectorAll('#game-bar .game-btn[data-game]:not([data-game="lobby"]) .mode-badge')).map(e => e.textContent)""")
-            ok(len(mb) == 15, '모바일: 게임 버튼 15종 배지 표시')
+            ok(len(mb) == 20, '모바일: 게임 버튼 20종 배지 표시')
             mhost.click('#guide-btn')
             wait_sel(mhost, '#guide-modal:not(.hidden)')
-            mhost.wait_for_function("document.querySelectorAll('#guide-list .guide-card').length === 15", timeout=4000)
+            mhost.wait_for_function("document.querySelectorAll('#guide-list .guide-card').length === 20", timeout=4000)
             sizes = mhost.evaluate("""() => {
               const out = [];
               document.querySelectorAll('#guide-modal .guide-tab, #guide-modal .guide-run, #guide-modal .guide-foot .btn, #guide-modal .modal-close .btn').forEach(el => {
@@ -243,8 +255,8 @@ def main():
             mw = mhost.evaluate("() => { const r = document.querySelector('#guide-modal .guide-box').getBoundingClientRect(); return Math.round(r.width); }")
             ok(mw <= 390, f'모바일(390px): 설명서 모달 폭 {mw}px ≤ 390px')
             mhost.click('#guide-filters .guide-tab[data-payload*="team"]')
-            mhost.wait_for_function("document.querySelectorAll('#guide-list .guide-card').length === 2", timeout=4000)
-            ok(True, '모바일: 팀전 필터 → 2종')
+            mhost.wait_for_function("document.querySelectorAll('#guide-list .guide-card').length === 3", timeout=4000)
+            ok(True, '모바일: 팀전 필터 → 3종')
             mhost.screenshot(path=SHOT_MOBILE)
             ok(os.path.exists(SHOT_MOBILE), f'모바일 설명서 모달 QA 스크린샷: {SHOT_MOBILE}')
 

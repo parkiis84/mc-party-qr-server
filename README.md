@@ -1,9 +1,9 @@
-# 🎉 MC 파티 스테이지 — QR 실시간 동시접속 15종 게임 서버
+# 🎉 MC 파티 스테이지 — QR 실시간 동시접속 20종 게임 서버
 
 > **폰 카메라로 QR만 찍으면 1초 입장!** 앱 설치·회원가입 없이
-> 하객·직원 전원이 동시에 접속해 함께 즐기는 15종 레크리에이션·추첨 실시간 멀티플레이 웹앱입니다.
+> 하객·직원 전원이 동시에 접속해 함께 즐기는 20종 레크리에이션·추첨 실시간 멀티플레이 웹앱입니다. (16~20번은 🏅 올림픽 연타 5종)
 
-- **진행자(MC) 화면** → `https://내주소/host` (빔프로젝터용 큰 화면 + QR + 15종 게임 원클릭 제어)
+- **진행자(MC) 화면** → `https://내주소/host` (빔프로젝터용 큰 화면 + QR + 20종 게임 원클릭 제어)
 - **참가자 화면** → `https://내주소/` 또는 QR 스캔(`/?room=코드` 자동 입력) → 닉네임만 입력하면 입장 완료
 - 기술 스택: **Node.js + Express + Socket.IO + qrcode** (QR 이미지도 서버가 직접 생성 — 외부 QR API 의존 없음)
 
@@ -21,10 +21,11 @@
 | 팀·점수판 | 2~8팀 자동 배정 · 팀 점수 ±수동 조정 · 게임 점수 자동 가산 · 우승 발표 폭죽 |
 | 실시간 동기화 | MC가 게임 버튼 1개만 누르면 **모든 참가자 폰 화면이 즉시 전환** |
 | 문항 편집 · 수량 | 진행자 `📝 문항 편집` 모달 — 게임별 진행 수량 조절 · 항목 추가·수정·삭제 · 기본 문제로 초기화 · `localStorage` 자동 저장 · 방에 즉시 반영돼 참가자 폰에도 같은 문제 표시 |
-| 게임 설명서 | 진행자 `📖 설명서` 모달 — 15종 상세 설명(하객·진행자·점수·시간·현장 멘트) · **전체/개인전/팀전/개인·팀 필터** · 현재 게임 하이라이트 · 바로 시작 · 게임 버튼에 개인전/팀전 배지 · 인쇄용 `GAME_GUIDE.md` |
+| 게임 설명서 | 진행자 `📖 설명서` 모달 — 20종 상세 설명(하객·진행자·점수·시간·현장 멘트) · **전체/개인전/팀전/개인·팀 필터** · 현재 게임 하이라이트 · 바로 시작 · 게임 버튼에 개인전/팀전 배지 · 인쇄용 `GAME_GUIDE.md` |
+| 🏅 올림픽 연타 5종 | 16~20번 — 🏃 100m 달리기 · 🏊 자유형 50m · 🏋️ 역도 · 🚴 사이클 · 🚣 조정 보트. 3·2·1 카운트다운 → 8·10·15초 레이스 → 🥇🥈🥉 시상대(1~3위 +20/+15/+10점, 팀 점수 자동 합산) · 대규모 방은 진행자 화면만 실시간 업데이트 |
 | 데이터 | 서버 메모리에만 보관 (DB 없음) · 빈 방은 30분 후 자동 삭제 |
 
-### 15종 게임
+### 20종 게임
 
 > **구분 배지**: `개인전` 한 사람씩 겨루는 게임 · `팀전` 팀 단위 게임 · `개인·팀` 개인전·팀전 어느 쪽으로도 가능. 팀을 나눈 방에서는 점수가 있는 게임의 개인 점수가 **소속 팀 점수에도 자동 합산**됩니다. (자세한 내용은 [`GAME_GUIDE.md`](GAME_GUIDE.md) 또는 `/host` 상단 `📖 설명서`)
 
@@ -45,8 +46,13 @@
 | 13 | 개인전 | 🤫 금기어·비밀 미션 | **본인 폰에서만** 카드 뒤집어 미션 확인 → 확인 완료 | 30장 미션을 참가자별 서로 다르게 자동 배정 · 카드 편집·수량 조절 · 확인 진행률 · 전체 공개 |
 | 14 | 개인전 | 🧠 텔레파시 숫자 일치 | 1~10 중 하나 선택 | 선택 인원 진행률 → 동시 공개 · 분포 그래프 · 최다 득표 +5점 / 전원 일치 +10점 |
 | 15 | 팀전 | 🎲 랜덤 팀 빌딩·주사위 | 내 팀 카드 확인 · 주사위 결과 보기 | 2~8팀 1초 자동 배정 · 🪑 벌칙 / 🎯 미션 / 🥂 건배사 주사위 · 주사위 문항 편집 |
+| 16 | 개인·팀 | 🏃 올림픽 100m 달리기 | **왼발·오른발 교대 연타** (같은 발 연속은 0.5배, PC ←/→·A/D) | 트랙 레인 TOP 8 실시간 전진 · 8/10/15초 · 100m 선착순 결승선 or 시간 종료 · 🥇🥈🥉 +20/+15/+10점 |
+| 17 | 개인·팀 | 🏊 자유형 50m 수영 | **왼팔·오른팔 교대 스트로크** (같은 팔 연속은 0.5배) | 파란 수영장 레인 TOP 8 전진 · 8/10/15초 · 50m 선착순 or 시간 종료 · 🥇🥈🥉 +20/+15/+10점 |
+| 18 | 개인·팀 | 🏋️ 역도 들어올리기 | 중앙 **바벨 연타** (PC Space) — 1타 = 4kg · 60🥉/100🥈/140🥇/180🔥 | TOP 8 바벨 게이지·kg 랭킹 · 8/10/15초 · 무게 순 🥇🥈🥉 +20/+15/+10점 |
+| 19 | 개인·팀 | 🚴 사이클 스프린트 | **페달 연타** (PC Space·←/→) — 템포에 따른 실시간 km/h·부스트·거리(m) | 트랙 TOP 8 사이클 전진 + km/h · 최고 72km/h · 8/10/15초 · 🥇🥈🥉 +20/+15/+10점 |
+| 20 | 팀전 | 🚣 조정 보트 레이스 | **노 젓기 연타** (PC Space) — 팀전: 소속 팀 순위·기여 횟수 / 팀 없으면 개인 보트 | **팀 있으면 자동 팀전 모드(팀원 평균으로 공정 보정, 총합·평균·인원 표시) / 없으면 개인전 배지 자동 전환** · 8/10/15초 · 🥇🥈🥉 +20/+15/+10점 |
 
-**분류 요약** — 개인전 11종 · 팀전 2종(🤸 몸으로 말해요, 🎲 랜덤 팀 빌딩·주사위) · 개인·팀 2종(🎡 황금 룰렛, ⚡ 10초 광속 연타 배틀)
+**분류 요약** — 개인전 11종 · 팀전 3종(🤸 몸으로 말해요, 🎲 랜덤 팀 빌딩·주사위, 🚣 조정 보트 레이스) · 개인·팀 6종(🎡 황금 룰렛, ⚡ 10초 광속 연타 배틀, 🏃 100m, 🏊 수영, 🏋️ 역도, 🚴 사이클)
 
 ---
 
@@ -98,7 +104,7 @@ GitHub에 올린 뒤 Render에 연결하면 **`https://....onrender.com/?room=�
 cd mc_party_qr_server
 git init
 git add .
-git commit -m "MC 파티 스테이지: QR 동시접속 15종 게임 서버"
+git commit -m "MC 파티 스테이지: QR 동시접속 20종 게임 서버"
 git branch -M main
 git remote add origin https://github.com/<내아이디>/mc-party-qr-server.git
 git push -u origin main
@@ -163,15 +169,15 @@ docker run -p 3000:3000 -e HOST_PIN=2580 mc-party-qr-server
   - 팀 점수판: 팀 수 선택 → `🎲 팀 나누기` / 팀별 `−1 · +1 · +5` / `점수 초기화` / `🏆 우승 발표`
 - **가운데 무대**: 게임별 큰 화면 (룰렛·카드판·랭킹·신호등·트로피 등)
 - **무대 아래 조작 바**: 지금 게임에서 누르는 버튼 (시작·힌트·정답 공개·다음 문제·초기화 등)
-- **맨 아래 16개 버튼**: `대기 화면` + **15종 게임**. 하나를 누르면 모든 참가자 폰이 그 게임으로 즉시 전환됩니다. 각 게임 버튼 아래에 **개인전/팀전/개인·팀** 배지가 붙어 있어요.
+- **맨 아래 21개 버튼(2줄)**: 첫째 줄 `대기 화면` + **15종 게임**, 둘째 줄 `🏅 올림픽 연타 5종` 구분 라벨 + **16~20번 올림픽 게임**. 하나를 누르면 모든 참가자 폰이 그 게임으로 즉시 전환됩니다. 각 게임 버튼 아래에 **개인전/팀전/개인·팀** 배지가 붙어 있어요.
 - **잠금(PIN)**: 상단 `🔒 잠금`을 누르면 무대가 잠기고, 잠긴 상태에서 조작을 시도하면 PIN 입력 창이 뜹니다.
   (잠겨 있어도 참가자 게임 입력은 계속 동작합니다.)
 
 ### 📖 게임 설명서 (진행자 화면 + `GAME_GUIDE.md`)
 
-상단 **`📖 설명서`** 버튼을 누르면 15종 게임 설명서 모달이 열립니다. 인쇄·공유용으로 같은 내용이 **`GAME_GUIDE.md`** 파일로도 저장돼 있어요.
+상단 **`📖 설명서`** 버튼을 누르면 20종 게임 설명서 모달이 열립니다. 인쇄·공유용으로 같은 내용이 **`GAME_GUIDE.md`** 파일로도 저장돼 있어요.
 
-- **필터 탭**: `전체 15` / `개인전 11` / `팀전 2` / `개인·팀 2` — 개인전·팀전 구분은 실제 코드 동작 기준
+- **필터 탭**: `전체 20` / `개인전 11` / `팀전 3` / `개인·팀 6` — 개인전·팀전 구분은 실제 코드 동작 기준
 - **게임 카드**: 배지(개인전/팀전/개인·팀) · 한 줄 요약 · 📱 하객은 / 🎛️ 진행자는 / 🏆 점수·승리 / ⏱️ 시간 · 🎤 현장 멘트 예시 · **`바로 시작 ▶`** 버튼(누르면 모달이 닫히고 그 게임으로 즉시 전환)
 - **현재 게임 하이라이트**: 지금 진행 중인 게임 카드는 금색 테두리와 `▶ 지금 진행 중` 표시, 버튼 라벨이 `이 게임으로 ▶`로 바뀝니다. 설명서를 연 채 게임이 바뀌면 하이라이트도 실시간으로 따라갑니다.
 - 모바일(390px)에서도 필터 탭·버튼이 44px 이상 터치 영역을 유지하고 가로 넘침이 없습니다.
@@ -183,6 +189,7 @@ docker run -p 3000:3000 -e HOST_PIN=2580 mc-party-qr-server
 | OX 퀴즈 | 정답 +10점 |
 | 초성·노래 / 이모지 | 가장 빠른 정답 +15점, 이후 정답 +10점 |
 | 광속 연타 / 신호등 / N초 맞추기 | 1위 +20 · 2위 +15 · 3위 +10점 |
+| 🏅 올림픽 연타 5종 | 1위 +20 · 2위 +15 · 3위 +10점 (0회 제외) · 조정 보트 팀전은 1~3위 팀에 적립 |
 | 텔레파시 | 최다 득표 숫자 +5점 · 전원 일치 +10점 |
 | 행운의 카드 | 카드에 적힌 점수 (+5 ~ +30, 꽝, −5) |
 | 팀 점수 | 참가자가 점수를 얻으면 소속 팀 점수에도 자동 반영 + 진행자가 수동 가감 가능 |
@@ -236,14 +243,14 @@ docker run -p 3000:3000 -e HOST_PIN=2580 mc-party-qr-server
 
 ```
 mc_party_qr_server/
-├── server.js                 # Express + Socket.IO + QR 생성 + 15종 게임 서버 로직 (방·점수·타이머)
+├── server.js                 # Express + Socket.IO + QR 생성 + 20종 게임 서버 로직 (방·점수·타이머·올림픽 연타 5종)
 ├── package.json / package-lock.json
 ├── public/
-│   ├── host.html / host.js   # 진행자(MC)·빔프로젝터 화면 (방 생성, QR, 스테이지 15종, 팀 점수판, PIN 잠금, 문항 편집·수량 모달)
+│   ├── host.html / host.js   # 진행자(MC)·빔프로젝터 화면 (방 생성, QR, 스테이지 20종, 올림픽 연타 레인·시상대, 팀 점수판, PIN 잠금, 문항 편집·수량 모달)
 │   ├── play.html / play.js   # 참가자 모바일 화면 (닉네임 입장, 게임별 터치·투표·정답·진동)
 │   ├── shared.css            # 딥 네이비·샴페인골드·코랄·민트 쇼타임 테마 (모바일 터치 44px+) + 개인전/팀전 배지 · 설명서 모달
 │   ├── fx.js                 # 폭죽(confetti)·토스트·사운드·시계 보정(공용)
-│   └── data/games_data.js    # OX 51 · 초성/노래 57 · 이모지 38 · 밸런스 30 · 제시어 120 · 미션 30 · 템플릿/주사위 · GAME_GUIDE(15종 설명서·구분)
+│   └── data/games_data.js    # OX 51 · 초성/노래 57 · 이모지 38 · 밸런스 30 · 제시어 120 · 미션 30 · 템플릿/주사위 · GAME_GUIDE(20종 설명서·구분)
 ├── test/
 │   ├── socket_test.js        # HTTP·QR·Socket.IO 자동 통합 테스트 (npm test · 238개 검증)
 │   ├── browser_test.py       # (선택) Playwright 실제 브라우저 E2E + 스크린샷 (37개 확인)
@@ -252,7 +259,7 @@ mc_party_qr_server/
 ├── render.yaml               # Render 무료 플랜 원클릭 배포 설정
 ├── Dockerfile / .dockerignore# Railway·Fly.io·자체 서버용
 ├── .gitignore
-├── GAME_GUIDE.md             # 15종 게임 설명서(인쇄·공유용) — 개인전/팀전 구분 · 진행 방법 · 점수 · 멘트
+├── GAME_GUIDE.md             # 20종 게임 설명서(인쇄·공유용) — 개인전/팀전 구분 · 진행 방법 · 점수 · 멘트 (16~20번 🏅 올림픽 연타 5종)
 └── README.md
 ```
 
@@ -262,7 +269,7 @@ mc_party_qr_server/
 |---|---|
 | `GET /` · `GET /play` | 참가자 입장·게임 화면 (`?room=1234`) |
 | `GET /host` | 진행자(MC) 화면 |
-| `GET /api/health` | 헬스 체크 → `{ ok:true, service, version, uptimeSec, rooms, games:15 }` |
+| `GET /api/health` | 헬스 체크 → `{ ok:true, service, version:'1.3.0', uptimeSec, rooms, games:20 }` |
 | `GET /api/qr?room=1234&size=480` | 4자리 방 코드로 **PNG QR 이미지** 생성 |
 | `GET /api/qr?url=https://...` | 임의 URL로 PNG QR 이미지 생성 |
 | `GET /api/rooms/:code` | 방 요약(참가자 수·팀·현재 게임) — 상태 확인용 |
@@ -270,9 +277,9 @@ mc_party_qr_server/
 ### Socket.IO 이벤트 요약 (개발자용)
 
 - 진행자 → 서버: `host:create` · `host:resume` · `host:action {action, payload}`
-  - 액션 예: `game:select`, `lucky:draw`, `roulette:spin`, `cards:deal`, `speedtap:start`, `traffic:start`, `timer:start`, `bomb:start`, `ox:start/next/reveal/addQuestion`, `text:start/hint/reveal/next`, `balance:start/reveal/next`, `charades:start/correct/pass/end`, `secret:assign/revealAll`, `telepathy:start/reveal`, `teambuild:shuffle/roll`, `teams:setup/score/resetScores/declareWinner`, `host:lock/unlock/setPin`, `preset:set`, `celebrate`, **`content:set {game, items, quantity}` · `content:reset {game}`** (문항 편집·수량·초기화)
+  - 액션 예: `game:select`, `lucky:draw`, `roulette:spin`, `cards:deal`, `speedtap:start`, `traffic:start`, `timer:start`, `bomb:start`, `ox:start/next/reveal/addQuestion`, `text:start/hint/reveal/next`, `balance:start/reveal/next`, `charades:start/correct/pass/end`, `secret:assign/revealAll`, `telepathy:start/reveal`, `teambuild:shuffle/roll`, **`olympic:start {durationMs, countdownMs}` · `olympic:reset`** (올림픽 연타 5종), `teams:setup/score/resetScores/declareWinner`, `host:lock/unlock/setPin`, `preset:set`, `celebrate`, **`content:set {game, items, quantity}` · `content:reset {game}`** (문항 편집·수량·초기화)
   - `host:create` / `host:resume` 응답에 `content`(방의 전체 문항 목록·수량, 진행자 전용) 포함
-- 참가자 → 서버: `player:join` · `card:flip` · `speedtap:tap` · `traffic:tap` · `timer:stop` · `bomb:pass` · `ox:answer` · `text:answer` · `balance:vote` · `charades:cheer` · `secret:ack` · `telepathy:pick` · `sync:ping`
+- 참가자 → 서버: `player:join` · `card:flip` · `speedtap:tap` · `traffic:tap` · `timer:stop` · `bomb:pass` · `ox:answer` · `text:answer` · `balance:vote` · `charades:cheer` · `secret:ack` · `telepathy:pick` · **`olympic:tap {side:'L'|'R'} 또는 {seq:['L','R',...]}`** · `sync:ping`
 - 서버 → 전체: `room:update`(전체 상태) · `celebrate`(폭죽) · `bomb:boom` · `bomb:receive`
 - 서버 → 진행자 전용: `content:update`(문항 목록·수량 변경 시 — 참가자에게는 보내지 않음)
 - 서버 → 개인: `you:update`(내 점수·팀·비밀 미션) · `toast`(개인 알림)
@@ -283,13 +290,14 @@ mc_party_qr_server/
 ## 8. 테스트
 
 ```bash
-npm test            # 서버 자체 기동 → HTTP·QR·Socket.IO 15종 게임 자동 통합 테스트 (약 25초)
+npm test            # 서버 자체 기동 → HTTP·QR·Socket.IO 20종 게임 자동 통합 테스트 (약 55초)
 ```
 
-- `npm test` 내용: `/`, `/host`, `/shared.css`, `/data/games_data.js`, `/api/health`, `/api/qr`(PNG 시그니처·2종) → 방 생성·QR DataURL → 참가자 2명 입장·중복 차단 → 팀 생성 → **OX·연타·신호등(부정출발)·N초·폭탄·카드·럭키·룰렛(포인터 정렬 각도까지 검증)·초성·이모지·밸런스·몸으로 말해요·비밀 미션·텔레파시·팀빌딩·주사위·팀 점수·우승 폭죽·PIN 잠금/해제·host:resume·재접속 유지 → 문항 편집·수량 설정(OX 3문제만 진행·수정/추가/삭제·서버 검증·초성/이모지/밸런스/몸으로/비밀미션/룰렛/주사위/카드 커스텀 반영·초기화·잠금 차단) → 게임 설명서 데이터·구분(11/2/2)·설명서 모달 마크업·GAME_GUIDE.md·v1.2.0** (238개 검증)
-- (선택) 실제 브라우저 검증: `python3 test/browser_test.py` — Playwright(Python)로 진행자 화면 + 참가자 모바일 2대를 띄워 15종 게임을 UI 버튼으로 진행하며 JS 오류 0건·화면 렌더링 확인 (37개 확인 · 스크린샷 저장)
+- `npm test` 내용: `/`, `/host`, `/shared.css`, `/data/games_data.js`, `/api/health`, `/api/qr`(PNG 시그니처·2종) → 방 생성·QR DataURL → 참가자 2명 입장·중복 차단 → 팀 생성 → **OX·연타·신호등(부정출발)·N초·폭탄·카드·럭키·룰렛(포인터 정렬 각도까지 검증)·초성·이모지·밸런스·몸으로 말해요·비밀 미션·텔레파시·팀빌딩·주사위·팀 점수·우승 폭죽·PIN 잠금/해제·host:resume·재접속 유지 → 문항 편집·수량 설정 → 🏅 올림픽 연타 5종(100m 교대/연속 0.5배·seq 묶음·결승선 조기 종료 / 수영 50m / 역도 4kg·60/100/140/180kg 연출 / 사이클 72km/h·부스트·거리 / 조정 개인전↔팀전 자동 전환·평균 공정 보정 / 시상대 +20·+15·+10점·팀 합산 / 오류 처리) → 게임 설명서 데이터·구분(11/3/6)·설명서 모달 마크업·GAME_GUIDE.md·v1.3.0** (325개 검증)
+- (선택) 실제 브라우저 검증: `python3 test/browser_test.py` — Playwright(Python)로 진행자 화면 + 참가자 모바일 2대를 띄워 기존 15종 게임을 UI 버튼으로 진행하며 JS 오류 0건·화면 렌더링 확인 (37개 확인 · 스크린샷 저장)
 - (선택) 문항 편집 E2E: `python3 test/editor_browser_test.py` — 편집 모달 열기 → 수량 3문제 → 수정·추가·삭제 → localStorage 저장 → 게임 시작 시 참가자 폰에 수정된 문제 표시 → 새로고침 유지 → 새 방 자동 반영 → 모바일 390px 터치 44px+ 확인 (36개 확인 · `downloads/qr_game_editor_host.png`)
-- (선택) 설명서·개인전/팀전 E2E: `python3 test/guide_browser_test.py` — 게임 버튼 15종 배지(개인전 11·팀전 2·개인·팀 2) → `📖 설명서` 모달 → 전체/개인전/팀전/개인·팀 필터 → 현재 게임 하이라이트 → `바로 시작 ▶` 즉시 전환 → 모바일 390px 터치 44px+·가로 넘침 없음 (39개 확인 · `downloads/qr_game_guide_host.png`, `downloads/qr_game_guide_modal.png`)
+- (선택) 설명서·개인전/팀전 E2E: `python3 test/guide_browser_test.py` — 게임 버튼 20종 배지(개인전 11·팀전 3·개인·팀 6) + 🏅 올림픽 구분 라벨 → `📖 설명서` 모달 → 전체 20/개인전/팀전/개인·팀 필터 → 현재 게임 하이라이트 → `바로 시작 ▶` 즉시 전환 → 모바일 390px 터치 44px+·가로 넘침 없음 (43개 확인 · `downloads/qr_game_guide_host.png`, `downloads/qr_game_guide_modal.png`)
+- (선택) 🏅 올림픽 연타 5종 E2E: `python3 test/olympic_browser_test.py` — 20종 버튼 + 올림픽 구분 라벨이 1440x900 화면 안에 잘림 없이 표시 → 100m(교대 2m/연속 1m 실측 → 진행 중 레인 스크린샷 → 🥇🥈🥉 시상대·+20/+15점) → 수영(왼팔/오른팔) → 역도(바벨 64kg·60kg 칩·게이지) → 사이클(72km/h 부스트·거리) → 조정(팀 없음=개인전 모드 → 팀 나누기=팀전 모드 자동 전환·팀 시상대·개인 기여 TOP) (62개 확인 · JS 오류 0건 · `downloads/qr_game_olympic_host.png`, `downloads/qr_game_olympic_race.png`)
 
 ---
 

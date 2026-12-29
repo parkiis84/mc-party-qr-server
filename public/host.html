@@ -15,7 +15,7 @@
     <div class="setup-card">
       <div class="logo">🎉</div>
       <h1>MC 파티 스테이지</h1>
-      <p class="sub">QR 하나로 하객 전원이 폰으로 동시 접속하는<br>15종 레크리에이션 · 추첨 진행 화면</p>
+      <p class="sub">QR 하나로 하객 전원이 폰으로 동시 접속하는<br>20종 레크리에이션 · 추첨 진행 화면</p>
 
       <div class="form-row">
         <label for="setup-pin">진행자 PIN (숫자 4~8자리)</label>
@@ -56,7 +56,7 @@
           <option value="yearend">송년회</option>
         </select>
         <button id="content-btn" class="btn btn-ghost" data-action="ui:content-edit" data-payload='{"game":null}' title="문제·제시어·항목 편집 및 수량 설정">📝 문항 편집</button>
-        <button id="guide-btn" class="btn btn-ghost" data-action="ui:guide-open" title="15종 게임 설명서 · 개인전/팀전 구분">📖 설명서</button>
+        <button id="guide-btn" class="btn btn-ghost" data-action="ui:guide-open" title="20종 게임 설명서 · 개인전/팀전 구분">📖 설명서</button>
         <button id="qr-big-btn" class="btn btn-gold" data-action="ui:qr-modal">🔳 QR 크게 보기</button>
         <button id="lock-btn" class="btn btn-ghost" data-action="ui:lock-toggle">🔒 잠금</button>
         <button id="new-room-btn" class="btn btn-ghost" data-action="ui:new-room" title="새 방 만들기">✚ 새 방</button>
@@ -149,13 +149,13 @@
     </div>
   </div>
 
-  <!-- ===== 게임 설명서 모달 (15종 · 개인전/팀전 구분) ===== -->
+  <!-- ===== 게임 설명서 모달 (20종 · 개인전/팀전 구분) ===== -->
   <div id="guide-modal" class="modal hidden">
     <div class="modal-close"><button class="btn btn-ghost btn-sm" data-action="ui:close-modal" data-payload='{"id":"guide-modal"}'>✕ 닫기</button></div>
     <div class="modal-box guide-box">
       <div class="guide-head">
-        <h2>📖 게임 설명서 · 15종</h2>
-        <p class="muted">실제 게임 동작을 기준으로 정리한 진행 방법 · 개인전/팀전 구분 · 점수 규칙</p>
+        <h2>📖 게임 설명서 · 20종</h2>
+        <p class="muted">실제 게임 동작을 기준으로 정리한 진행 방법 · 개인전/팀전 구분 · 점수 규칙 (16~20번은 🏅 올림픽 연타 5종)</p>
       </div>
       <div id="guide-filters" class="guide-filters"></div>
       <div class="guide-legend">

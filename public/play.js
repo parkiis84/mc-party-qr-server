@@ -39,6 +39,12 @@
   let timerRoundSeen = -1, timerGoSignal = -1;
   let bombBoomSignal = -1, lastBombVib = 0;
   let lastCelebrateAt = 0;
+  /* ---------- 🏅 올림픽 연타 5종 로컬 상태 ---------- */
+  let olyRound = -1, olyType = '';
+  let olyLocal = null;
+  let olyQueue = [];
+  let olyFlushTimer = null;
+  let olyGoSignal = -1, olyEndSignal = -1, lastOlyBeep = -1;
 
   const signed = sec => (sec >= 0 ? '+' : '-') + Math.abs(sec).toFixed(2);
   function vibrate(p) { try { if (navigator.vibrate) navigator.vibrate(p); } catch (e) { /* ignore */ } }
@@ -228,6 +234,11 @@
       timerGoSignal = -1;
     }
     if (g.type === 'bomb' && g.round !== bombBoomSignal && g.phase !== 'boom') bombBoomSignal = -1;
+    if (isOlyType(g.type) && (g.round !== olyRound || g.type !== olyType)) {
+      olyRound = g.round; olyType = g.type;
+      resetOlyLocal();
+      olyGoSignal = -1; olyEndSignal = -1; lastOlyBeep = -1;
+    }
   }
 
   function playSigFor(g) {
@@ -270,6 +281,12 @@
       case 'teambuild':
         return [t, p, g.teamCount, you.teamId || '-', g.dice ? (g.dice.round + '|' + g.dice.kind + '|' + g.dice.item) : '',
           state.teams.map(x => x.id + ':' + x.memberIds.length).join(',')].join('|');
+      case 'olympic_100m':
+      case 'olympic_swim':
+      case 'olympic_weight':
+      case 'olympic_cycle':
+      case 'olympic_rowing':
+        return [t, p, g.round, g.durationMs, g.mode || '-', g.results ? 'r' : ''].join('|');
       default: {
         const w = state.winner;
         return [t, w ? w.name + w.score : '', you.teamId || '', you.teamName || '', you.score || 0].join('|');
@@ -303,6 +320,14 @@
       }
     }
     // 텔레피시 결과: 내가 점수를 얻었으면 알림
+    if (isOlyType(g.type)) {
+      if (g.phase === 'running') {
+        if (!olyLocal) resetOlyLocal();
+        updateOlyHud();
+      } else if (g.phase === 'result') {
+        flushOlyQueue();
+      }
+    }
   }
 
   function playHTML(g) {
@@ -322,6 +347,11 @@
       case 'secret': return playSecret(g);
       case 'telepathy': return playTelepathy(g);
       case 'teambuild': return playTeambuild(g);
+      case 'olympic_100m':
+      case 'olympic_swim':
+      case 'olympic_weight':
+      case 'olympic_cycle':
+      case 'olympic_rowing': return playOlympic(g);
       default: return playLobby();
     }
   }
@@ -646,6 +676,252 @@
   }
 
   /* =================================================================
+   *  🏅 올림픽 연타 5종 — 참가자 화면
+   * ================================================================= */
+  const OLY_PLAY = {
+    olympic_100m: { icon: '🏃', title: '올림픽 100m 달리기', countdown: '3·2·1 후 출발! 왼발·오른발을 번갈아 연타!', idle: 'MC가 시작하면 [왼발]·[오른발] 버튼이 나타나요. 번갈아 터치하면 전속력, 같은 발 연속은 0.5배!' },
+    olympic_swim: { icon: '🏊', title: '자유형 50m 수영', countdown: '3·2·1 후 입수! 왼팔·오른팔을 번갈아 연타!', idle: 'MC가 시작하면 [왼팔]·[오른팔] 버튼이 나타나요. 번갈아 스트로크하면 전속력, 같은 팔 연속은 0.5배!' },
+    olympic_weight: { icon: '🏋️', title: '역도 들어올리기', countdown: '3·2·1 후 바벨을 들어올리세요!', idle: 'MC가 시작하면 바벨 버튼이 나타나요. 연타로 60·100·140·180kg을 돌파하세요!' },
+    olympic_cycle: { icon: '🚴', title: '사이클 스프린트', countdown: '3·2·1 후 출발! 페달을 계속 밟으세요!', idle: 'MC가 시작하면 [페달] 버튼이 나타나요. 계속 연타해야 속도가 붙어요!' },
+    olympic_rowing: { icon: '🚣', title: '조정 보트 레이스', countdown: '3·2·1 후 출발! 노를 힘차게 저으세요!', idle: 'MC가 시작하면 [노 젓기] 버튼이 나타나요. 팀전이면 팀원 모두 함께!' }
+  };
+  const isOlyType = t => typeof t === 'string' && t.indexOf('olympic_') === 0;
+
+  function resetOlyLocal() {
+    olyLocal = { taps: 0, dist: 0, kg: 0, kmh: 0, topKmh: 0, lastSide: null, combo: 0, alt: true, milestone: 0, finished: false, lastAt: 0 };
+    olyQueue = [];
+    if (olyFlushTimer) { clearTimeout(olyFlushTimer); olyFlushTimer = null; }
+  }
+
+  /* 사이클 로컬 물리: 서버와 같은 공식(최대 72km/h, 정지 시 초당 40km/h 감속) */
+  function olyCycleStep(L, now) {
+    if (!L.lastAt) { L.lastAt = now; return; }
+    const dt = now - L.lastAt;
+    if (dt <= 0) return;
+    const s = dt / 1000;
+    const v0 = L.kmh;
+    const v1 = Math.max(0, v0 - 40 * s);
+    L.dist += ((v0 + v1) / 2 / 3.6) * s;
+    L.kmh = v1;
+    L.lastAt = now;
+  }
+
+  function playOlympic(g) {
+    const M = OLY_PLAY[g.type];
+    if (!M) return '';
+    const title = `<p class="p-title">${M.icon} ${M.title}</p>`;
+    if (g.phase === 'countdown') {
+      return `${title}<p class="p-sub">${M.countdown}</p><div class="p-huge gold-text" id="pl-cd">3</div><p class="p-sub">${Math.round((g.durationMs || 10000) / 1000)}초 레이스 · 손가락 준비!</p>`;
+    }
+    if (g.phase === 'running') {
+      return `<p class="p-title">${M.icon} ${M.title}</p>` + playOlympicRunning(g);
+    }
+    if (g.phase === 'result' && g.results) {
+      return playOlympicResult(g);
+    }
+    return `<div class="p-card gold"><div style="font-size:52px">${M.icon}</div><div class="p-big">${M.title} 준비 중!</div><p class="p-sub" style="margin-top:6px">${M.idle}</p></div><div class="wait-dots">${M.icon}</div>`;
+  }
+
+  function playOlympicRunning(g) {
+    const t = g.type;
+    if (t === 'olympic_100m' || t === 'olympic_swim') {
+      const swim = t === 'olympic_swim';
+      const finish = g.finish || (swim ? 50 : 100);
+      const padEmoji = swim ? '🏊' : '🦶';
+      const leftLabel = swim ? '왼팔' : '왼발';
+      const rightLabel = swim ? '오른팔' : '오른발';
+      return `<div class="oly-hud">
+          <div class="oh-main"><span id="oly-dist">0.0</span><span>m</span></div>
+          <div class="oh-sub">🏁 결승선 <b>${finish}m</b> · 남은 시간 <b id="pl-remain">--</b>초 · 교대 <b id="oly-combo-cnt">0</b>연속</div>
+        </div>
+        <div class="timerbar" style="max-width:100%"><i id="pl-progress" style="width:100%"></i></div>
+        <div class="oly-pads">
+          <button class="oly-pad left" data-oly="L"><span class="op-emoji">${padEmoji}</span><span>${leftLabel}</span><small>PC: ← / A</small></button>
+          <button class="oly-pad right" data-oly="R"><span class="op-emoji">${padEmoji}</span><span>${rightLabel}</span><small>PC: → / D</small></button>
+        </div>
+        <p class="p-sub" id="oly-combo">번갈아 터치하면 전속력! 같은 ${swim ? '팔' : '발'} 연속은 0.5배</p>`;
+    }
+    if (t === 'olympic_weight') {
+      return `<div class="oly-hud">
+          <div class="oh-main"><span id="oly-kg">0</span><span>kg</span></div>
+          <div class="oh-sub">터치 <b id="oly-taps">0</b>회 · 남은 시간 <b id="pl-remain">--</b>초</div>
+        </div>
+        <div class="oly-gauge"><i id="oly-gauge-fill" style="width:0%"></i></div>
+        <div class="oly-milestones" id="oly-milestones"><span data-ms="60">🥉 60</span><span data-ms="100">🥈 100</span><span data-ms="140">🥇 140</span><span data-ms="180">🔥 180</span></div>
+        <button class="tap-pad oly-power" data-oly="T"><span class="tp-emoji" id="oly-barbell">🏋️</span><span class="tp-count" id="oly-power-kg">0kg</span><span class="tp-label">바벨을 들어올려라!!</span><span class="tp-time">PC: Space</span></button>`;
+    }
+    if (t === 'olympic_cycle') {
+      return `<div class="oly-hud">
+          <div class="oh-main"><span id="oly-dist">0.0</span><span>m</span></div>
+          <div class="oh-sub"><b id="oly-kmh">0</b> km/h · 남은 시간 <b id="pl-remain">--</b>초</div>
+        </div>
+        <div class="timerbar" style="max-width:100%"><i id="pl-progress" style="width:100%"></i></div>
+        <button class="tap-pad oly-power" id="oly-cycle-pad" data-oly="T"><span class="tp-emoji">🚴</span><span class="tp-count"><b id="oly-kmh-big">0</b><span style="font-size:0.3em">km/h</span></span><span class="tp-label">페달을 계속 밟아라!</span><span class="tp-time">PC: Space / ← →</span></button>`;
+    }
+    /* rowing */
+    if (g.mode === 'team') {
+      const team = state.teams.find(x => x.id === you.teamId);
+      return `<div class="p-card" style="${team ? 'border-color:' + team.color : ''}"><div class="p-sub">우리 팀</div><div class="p-big" style="color:${team ? team.color : 'var(--coral)'}">${team ? esc(team.name) : '팀 없음'}</div><div class="p-sub" id="oly-team-rank">순위 집계 중…</div></div>
+        <div class="oly-hud">
+          <div class="oh-main"><span id="oly-taps-big">0</span><span>회</span></div>
+          <div class="oh-sub">내 노 젓기 기여 · 남은 시간 <b id="pl-remain">--</b>초</div>
+        </div>
+        <button class="tap-pad oly-power" data-oly="T"><span class="tp-emoji">🚣</span><span class="tp-label">노 젓기!!</span><span class="tp-time">PC: Space</span></button>`;
+    }
+    return `<div class="oly-hud">
+        <div class="oh-main"><span id="oly-dist">0.0</span><span>m</span></div>
+        <div class="oh-sub">내 노 젓기 <b id="oly-taps">0</b>회 · 남은 시간 <b id="pl-remain">--</b>초</div>
+      </div>
+      <div class="timerbar" style="max-width:100%"><i id="pl-progress" style="width:100%"></i></div>
+      <button class="tap-pad oly-power" data-oly="T"><span class="tp-emoji">🚣</span><span class="tp-label">노 젓기!!</span><span class="tp-time">PC: Space</span></button>`;
+  }
+
+  function playOlympicResult(g) {
+    const t = g.type;
+    const M = OLY_PLAY[t];
+    const res = g.results;
+    if (res.mode === 'team') {
+      const myTeamId = you.teamId;
+      const row = (res.ranking || []).find(r => r.teamId === myTeamId);
+      const aw = (res.awards || []).find(a => a.teamId === myTeamId);
+      let mineHtml;
+      if (row) {
+        const medal = aw ? (aw.pts === 20 ? '🥇 금메달! +20점' : aw.pts === 15 ? '🥈 은메달! +15점' : '🥉 동메달! +10점') : '아쉬워요… 다음에 또!';
+        mineHtml = `<div class="p-card ${aw ? 'gold' : ''}"><div class="p-sub">우리 팀 ${esc(row.name)} · ${row.rank}위</div><div class="p-huge ${aw ? 'gold-text' : 'mint-text'}">${row.dist.toFixed(1)}<span style="font-size:0.35em">m</span></div><div class="p-big ${aw ? 'gold-text' : ''}">${medal}</div><div class="p-sub">팀 총 ${row.total}회 · 평균 ${row.avg}회 · ${row.members}명 · 내 기여 ${olyLocal ? olyLocal.taps : 0}회</div></div>`;
+      } else {
+        mineHtml = `<div class="p-card"><div class="p-big">이번엔 보트에 타지 않았어요</div><div class="p-sub">팀을 나누면 다음 판부터 함께 타요!</div></div>`;
+      }
+      const top = (res.top10 || []).slice(0, 5);
+      const rows = top.map(r => `<div class="rank-row ${r.rank <= 3 ? 'top' + r.rank : ''}" style="${r.teamId === myTeamId ? 'outline:2px solid var(--gold)' : ''}"><span class="rk">${r.rank === 1 ? '🥇' : r.rank === 2 ? '🥈' : r.rank === 3 ? '🥉' : r.rank + '위'}</span><span class="nm">${esc(r.name)}${r.teamId === myTeamId ? ' (우리 팀)' : ''}</span><span class="val">${r.dist.toFixed(1)}m</span></div>`).join('');
+      const pt = res.playerTop && res.playerTop.length
+        ? `<div class="pill-list" style="margin-top:8px"><span class="badge mint">개인 기여 TOP</span>${res.playerTop.slice(0, 5).map(x => `<span class="pill">${esc(x.name)} · ${x.taps}회</span>`).join('')}</div>`
+        : '';
+      return `<p class="p-title">🚣 조정 보트 결과 · 팀전</p>${mineHtml}<div class="ranking">${rows}</div>${pt}`;
+    }
+    const mine = (res.ranking || []).find(r => r.pid === pid);
+    const aw = (res.awards || []).find(a => a.pid === pid);
+    let mineHtml;
+    if (mine && mine.value > 0) {
+      const medal = aw ? (aw.pts === 20 ? '🥇 금메달! +20점' : aw.pts === 15 ? '🥈 은메달! +15점' : '🥉 동메달! +10점') : `${mine.rank}위`;
+      const valHTML = t === 'olympic_weight'
+        ? `${Math.round(mine.kg)}<span style="font-size:0.35em">kg</span>`
+        : `${mine.dist.toFixed(1)}<span style="font-size:0.35em">m</span>`;
+      mineHtml = `<div class="p-card ${aw ? 'gold' : ''}"><div class="p-sub">내 기록${t === 'olympic_cycle' ? ' · 최고 ' + mine.kmh + 'km/h' : ''}</div><div class="p-huge ${aw ? 'gold-text' : 'mint-text'}">${valHTML}</div><div class="p-big ${aw ? 'gold-text' : ''}">${medal}</div><div class="p-sub">${mine.taps}회 터치${mine.finished ? ' · 🏁 결승선 통과!' : ''}</div></div>`;
+    } else {
+      mineHtml = `<div class="p-card"><div class="p-big">이번엔 기록이 없어요</div><div class="p-sub">다음 레이스에서 다시 도전!</div></div>`;
+    }
+    const top = (res.top10 || []).slice(0, 5);
+    const rows = top.map(r => `<div class="rank-row ${r.rank <= 3 ? 'top' + r.rank : ''}" style="${r.pid === pid ? 'outline:2px solid var(--gold)' : ''}"><span class="rk">${r.rank === 1 ? '🥇' : r.rank === 2 ? '🥈' : r.rank === 3 ? '🥉' : r.rank + '위'}</span><span class="nm">${esc(r.name)}${r.pid === pid ? ' (나)' : ''}</span><span class="val">${t === 'olympic_weight' ? Math.round(r.kg) + 'kg' : r.dist.toFixed(1) + 'm'}</span></div>`).join('');
+    return `<p class="p-title">${M.icon} ${M.title} 결과</p>${mineHtml}<div class="ranking">${rows}</div>`;
+  }
+
+  function onOlyTap(side) {
+    if (!state || !state.game || !isOlyType(state.game.type)) return;
+    const g = state.game;
+    if (g.phase !== 'running') return;
+    const now = PartyFX.clock.now();
+    if (now < g.startsAt - 40 || now > g.endsAt + 120) return;
+    if (!olyLocal) resetOlyLocal();
+    const L = olyLocal;
+    const t = g.type;
+    if (t === 'olympic_100m' || t === 'olympic_swim') {
+      if (side !== 'L' && side !== 'R') return;
+      let mult = 1;
+      if (L.lastSide && L.lastSide === side) { mult = 0.5; L.alt = false; L.combo = 1; }
+      else { L.alt = true; L.combo = (L.lastSide ? L.combo : 0) + 1; }
+      L.lastSide = side;
+      L.taps += 1;
+      const swim = t === 'olympic_swim';
+      const finish = g.finish || (swim ? 50 : 100);
+      L.dist = Math.min(finish, L.dist + (swim ? 1 : 2) * mult);
+      if (L.dist >= finish) L.finished = true;
+      olyQueue.push(side);
+      vibrate(10);
+    } else if (t === 'olympic_weight') {
+      L.taps += 1;
+      L.kg = L.taps * 4;
+      const ms = [60, 100, 140, 180];
+      let hit = 0;
+      for (let i = L.milestone; i < ms.length; i++) if (L.kg >= ms[i]) hit = i + 1;
+      if (hit > L.milestone) {
+        L.milestone = hit;
+        vibrate([60, 40, 120]);
+        try { PartyFX.audio.tick(); } catch (e) { /* ignore */ }
+      } else vibrate(8);
+      olyQueue.push('T');
+    } else if (t === 'olympic_cycle') {
+      olyCycleStep(L, now);
+      L.taps += 1;
+      L.kmh = Math.min(72, L.kmh + 16);
+      if (L.kmh > L.topKmh) L.topKmh = L.kmh;
+      L.lastAt = now;
+      olyQueue.push('T');
+      vibrate(8);
+    } else if (t === 'olympic_rowing') {
+      L.taps += 1;
+      L.dist = L.taps * 2;
+      olyQueue.push('T');
+      vibrate(10);
+    }
+    updateOlyHud();
+    scheduleOlyFlush();
+  }
+
+  function flushOlyQueue() {
+    if (!olyQueue.length) return;
+    const seq = olyQueue.slice(0, 30);
+    olyQueue = olyQueue.slice(30);
+    socket.emit('olympic:tap', { seq }, () => {});
+    if (olyQueue.length && !olyFlushTimer) scheduleOlyFlush();
+  }
+  function scheduleOlyFlush() {
+    if (olyFlushTimer) return;
+    olyFlushTimer = setTimeout(() => { olyFlushTimer = null; flushOlyQueue(); }, 85);
+  }
+
+  function updateOlyHud() {
+    const g = state && state.game;
+    if (!g || !isOlyType(g.type) || !olyLocal) return;
+    const L = olyLocal;
+    const setText = (id, txt) => { const el = $(id); if (el) el.textContent = txt; };
+    if (g.type === 'olympic_100m' || g.type === 'olympic_swim') {
+      setText('oly-dist', L.dist.toFixed(1));
+      setText('oly-combo-cnt', String(L.combo));
+      const combo = $('oly-combo');
+      if (combo) {
+        const word = g.type === 'olympic_swim' ? '팔' : '발';
+        combo.textContent = L.alt === false
+          ? `⚠️ 같은 ${word} 연속! 반대쪽으로 번갈아 터치!`
+          : (L.combo >= 2 ? `🔥 ${L.combo}연속 교대! 전속력!` : `번갈아 터치하면 전속력! 같은 ${word} 연속은 0.5배`);
+      }
+    } else if (g.type === 'olympic_weight') {
+      setText('oly-kg', String(Math.round(L.kg)));
+      setText('oly-taps', String(L.taps));
+      setText('oly-power-kg', Math.round(L.kg) + 'kg');
+      const fill = $('oly-gauge-fill'); if (fill) fill.style.width = Math.min(100, Math.round(L.kg / 180 * 100)) + '%';
+      document.querySelectorAll('#oly-milestones span').forEach(el => el.classList.toggle('on', L.kg >= Number(el.dataset.ms)));
+      const bar = $('oly-barbell'); if (bar) bar.style.transform = `scale(${1 + Math.min(0.16, L.kg / 1400)})`;
+    } else if (g.type === 'olympic_cycle') {
+      setText('oly-dist', L.dist.toFixed(1));
+      setText('oly-kmh', String(Math.round(L.kmh)));
+      setText('oly-kmh-big', String(Math.round(L.kmh)));
+      const pad = $('oly-cycle-pad'); if (pad) pad.classList.toggle('boost', L.kmh >= 48);
+    } else if (g.type === 'olympic_rowing') {
+      setText('oly-taps', String(L.taps));
+      setText('oly-taps-big', String(L.taps));
+      setText('oly-dist', L.dist.toFixed(1));
+      const tr = $('oly-team-rank');
+      if (tr && g.mode === 'team' && Array.isArray(g.live)) {
+        const team = state.teams.find(x => x.id === you.teamId);
+        const idx = team ? g.live.findIndex(r => r.teamId === team.id) : -1;
+        tr.innerHTML = idx >= 0
+          ? `${esc(team.name)} <b>${idx + 1}위</b> · 보트 ${g.live[idx].dist.toFixed(1)}m (팀 총 ${g.live[idx].total}회 · 평균 ${g.live[idx].avg}회)`
+          : '순위 집계 중…';
+      }
+    }
+  }
+
+  /* =================================================================
    *  참가자 액션
    * ================================================================= */
   function ack(event, payload, cb) {
@@ -773,9 +1049,21 @@
     }
   }
   document.addEventListener('keydown', e => {
-    if ((e.key === ' ' || e.code === 'Space') && state && state.game && state.game.type === 'speedtap' && state.game.phase === 'tapping') {
+    const g = state && state.game;
+    if (!g) return;
+    if ((e.key === ' ' || e.code === 'Space') && g.type === 'speedtap' && g.phase === 'tapping') {
       e.preventDefault();
       onTapPad(null);
+      return;
+    }
+    if (!isOlyType(g.type) || g.phase !== 'running' || e.repeat) return;
+    const k = e.key;
+    if (g.type === 'olympic_100m' || g.type === 'olympic_swim') {
+      if (k === 'ArrowLeft' || k === 'a' || k === 'A') { e.preventDefault(); onOlyTap('L'); }
+      else if (k === 'ArrowRight' || k === 'd' || k === 'D') { e.preventDefault(); onOlyTap('R'); }
+    } else if (k === ' ' || e.code === 'Space' || k === 'ArrowLeft' || k === 'ArrowRight' || k === 'a' || k === 'A' || k === 'd' || k === 'D') {
+      e.preventDefault();
+      onOlyTap('T');
     }
   });
 
@@ -844,6 +1132,8 @@
   document.addEventListener('pointerdown', e => {
     const pad = e.target.closest('#tap-pad');
     if (pad) { onTapPad(e); return; }
+    const oly = e.target.closest('[data-oly]');
+    if (oly) { try { e.preventDefault(); } catch (err) { /* ignore */ } onOlyTap(oly.dataset.oly); return; }
     const ta = e.target.closest('#traffic-area');
     if (ta) { onTrafficTap(); return; }
     const ts = e.target.closest('#timer-stop-btn');
@@ -897,6 +1187,28 @@
     if (g.type === 'timer' && g.phase === 'countdown') {
       const el = $('pl-cd');
       if (el) el.textContent = Math.max(1, Math.ceil((g.goAt - now) / 1000));
+    }
+    if (isOlyType(g.type)) {
+      if (g.phase === 'countdown') {
+        const el = $('pl-cd');
+        const n = Math.max(1, Math.ceil((g.startsAt - now) / 1000));
+        if (el) el.textContent = n;
+        if (lastOlyBeep !== n) { lastOlyBeep = n; try { PartyFX.audio.tick(); } catch (err) { /* ignore */ } }
+      }
+      if (g.phase === 'running') {
+        const rem = Math.max(0, g.endsAt - now);
+        const el = $('pl-remain'); if (el) el.textContent = (rem / 1000).toFixed(1);
+        const pb = $('pl-progress'); if (pb) pb.style.width = Math.round(rem / (g.durationMs || 10000) * 100) + '%';
+        if (g.type === 'olympic_cycle' && olyLocal) olyCycleStep(olyLocal, now);
+        if (olyGoSignal !== g.round) {
+          olyGoSignal = g.round;
+          try { PartyFX.audio.go(); } catch (err) { /* ignore */ }
+          vibrate(120);
+        }
+        if (rem <= 0 && olyEndSignal !== g.round) { olyEndSignal = g.round; flushOlyQueue(); vibrate(200); }
+        if (olyQueue.length && !olyFlushTimer) scheduleOlyFlush();
+        updateOlyHud();
+      }
     }
     if (g.type === 'timer' && g.phase === 'running' && timerGoSignal !== g.round) {
       timerGoSignal = g.round;

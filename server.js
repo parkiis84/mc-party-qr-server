@@ -1,7 +1,7 @@
 'use strict';
 
 /* =====================================================================
- *  MC 파티 스테이지 — QR 실시간 동시접속 15종 게임 서버
+ *  MC 파티 스테이지 — QR 실시간 동시접속 20종 게임 서버
  *  Node.js + Express + Socket.IO + qrcode(서버 자체 QR 생성)
  * ===================================================================== */
 
@@ -27,6 +27,18 @@ const PRESET_KEYS = Object.keys(DATA.PRESETS);
 const TEAM_COLORS = ['#F5C451', '#FF5E7E', '#2CE5B5', '#7AA2FF', '#B78CFF', '#FF9F43', '#4DD0E1', '#FF6B6B'];
 const DICE_KINDS = ['penalty', 'mission', 'cheers'];
 const CHEER_KINDS = ['clap', 'fire', 'laugh', 'heart'];
+
+/* ---- 🏅 올림픽 연타 5종 설정 ---- */
+const OLYMPIC_TYPES = ['olympic_100m', 'olympic_swim', 'olympic_weight', 'olympic_cycle', 'olympic_rowing'];
+const OLYMPIC_CFG = {
+  olympic_100m:   { finish: 100, perTap: 2, slowFactor: 0.5 },   // 교대 2m / 같은 발 연속 1m
+  olympic_swim:   { finish: 50,  perTap: 1, slowFactor: 0.5 },   // 교대 1m / 같은 팔 연속 0.5m
+  olympic_weight: { kgPerTap: 4, milestones: [60, 100, 140, 180] }, // 60 동 · 100 은 · 140 금 · 180 신기록
+  olympic_cycle:  { gainKmh: 16, decayKmh: 40, maxKmh: 72 },     // 최고 72km/h, 정지 시 초당 40km/h 감속
+  olympic_rowing: { perTap: 2 }                                   // 개인·팀 평균 1회 = 2m
+};
+const OLYMPIC_AWARD_PTS = [20, 15, 10];
+const OLYMPIC_MILESTONE_TEXT = ['', '🥉 60kg 성공!', '🥈 100kg 돌파!', '🥇 140kg 돌파!!', '🔥 180kg 신기록!!'];
 
 /* ------------------------------------------------------------------ */
 /*  유틸                                                               */
@@ -661,6 +673,12 @@ function publicGame(room) {
         type: 'teambuild', phase: g.phase,
         teamCount: room.teams.length, dice: g.dice || null
       };
+    case 'olympic_100m':
+    case 'olympic_swim':
+    case 'olympic_weight':
+    case 'olympic_cycle':
+    case 'olympic_rowing':
+      return olympicPublic(room, g);
     default:
       return { type: null, phase: 'idle' };
   }
@@ -811,6 +829,16 @@ function initGame(room, type) {
       return { type: 'telepathy', phase: 'idle', round: 0, picks: {}, counts: null, top: null, allSame: false, awards: null };
     case 'teambuild':
       return { type: 'teambuild', phase: 'idle', dice: null };
+    case 'olympic_100m':
+    case 'olympic_swim':
+    case 'olympic_weight':
+    case 'olympic_cycle':
+    case 'olympic_rowing':
+      return {
+        type, phase: 'idle', round: 0, durationMs: 10000, countdownMs: 3500,
+        startsAt: 0, endsAt: 0, finishAt: 0, finishBy: null,
+        mode: null, roster: null, teamCounts: null, prog: {}, results: null
+      };
     default:
       return { type: null, phase: 'idle' };
   }
@@ -1595,6 +1623,321 @@ games.diceRoll = function (room, g, payload) {
 };
 
 /* ------------------------------------------------------------------ */
+/*  16~20. 🏅 올림픽 연타 5종                                           */
+/*  · 3·2·1 카운트다운 → 제한시간 레이스(8·10·15초, 기본 10초) → 금·은·동 시상대 */
+/*  · 1~3위 +20 / +15 / +10점 (기록 0은 제외) · 팀이 있으면 팀 점수에 자동 합산      */
+/*  · 대규모 방(101명+)에서는 연타 중 진행자 화면에만 실시간 전송 (광속 연타와 동일)  */
+/* ------------------------------------------------------------------ */
+function olyEntry(g, pid) {
+  let r = g.prog[pid];
+  if (!r) {
+    r = { taps: 0, dist: 0, kg: 0, lastSide: null, combo: 0, maxCombo: 0, kmh: 0, topKmh: 0, lastAt: 0, milestone: 0, finishAt: 0 };
+    g.prog[pid] = r;
+  }
+  return r;
+}
+const round1 = n => Math.round(n * 10) / 10;
+
+/* 사이클: 마지막 터치 이후 흘러간 시간만큼 거리 적립 + 속도 감속 (v0 → v1 선형) */
+function olyProjectCycle(r, at) {
+  if (!r.lastAt) { r.lastAt = at; return; }
+  const dt = at - r.lastAt;
+  if (dt <= 0) return;
+  const dtSec = dt / 1000;
+  const v0 = r.kmh;
+  const v1 = Math.max(0, v0 - OLYMPIC_CFG.olympic_cycle.decayKmh * dtSec);
+  r.dist += ((v0 + v1) / 2 / 3.6) * dtSec;
+  r.kmh = v1;
+  r.lastAt = at;
+}
+
+function olympicBroadcast(room) {
+  if (room.participants.size > 100) broadcastThrottled(room, { hostOnly: true });
+  else broadcastThrottled(room);
+}
+
+games.olympicStart = function (room, g, payload) {
+  if (connectedParticipants(room).length === 0) return { ok: false, error: '접속한 참가자가 없어요.' };
+  const durationMs = clampInt(payload.durationMs, 3000, 30000, 10000);
+  const countdownMs = clampInt(payload.countdownMs, 500, 5000, 3500);
+  g.round += 1;
+  g.phase = 'countdown';
+  g.durationMs = durationMs;
+  g.countdownMs = countdownMs;
+  g.startsAt = Date.now() + countdownMs;
+  g.endsAt = g.startsAt + durationMs;
+  g.finishAt = 0;
+  g.finishBy = null;
+  g.prog = {};
+  g.results = null;
+  if (g.type === 'olympic_rowing') {
+    const conn = connectedParticipants(room);
+    g.mode = room.teams.length ? 'team' : 'individual';
+    g.roster = conn.map(p => p.id);
+    g.teamCounts = {};
+    if (g.mode === 'team') {
+      for (const p of conn) if (p.teamId) g.teamCounts[p.teamId] = (g.teamCounts[p.teamId] || 0) + 1;
+    }
+  }
+  broadcast(room);
+  setRoomTimer(room, () => {
+    if (room.game !== g || g.phase !== 'countdown') return;
+    g.phase = 'running';
+    broadcast(room);
+  }, countdownMs);
+  setRoomTimer(room, () => {
+    if (room.game !== g || (g.phase !== 'running' && g.phase !== 'countdown')) return;
+    finalizeOlympic(room, g);
+  }, countdownMs + durationMs + 250);
+  return { ok: true, durationMs, countdownMs, mode: g.type === 'olympic_rowing' ? g.mode : null };
+};
+
+games.olympicTap = function (room, p, payload) {
+  const g = room.game;
+  if (!OLYMPIC_TYPES.includes(g.type)) return { ok: false, error: '지금은 올림픽 게임이 아니에요.' };
+  if (g.phase !== 'running' && g.phase !== 'countdown') return { ok: false, error: '지금은 터치할 수 없어요.' };
+  const now = Date.now();
+  if (now < g.startsAt - 80) return { ok: false, error: '아직 시작 전!' };
+  if (now > g.endsAt + 300) return { ok: false, error: '시간 종료!' };
+  const cfg = OLYMPIC_CFG[g.type];
+  const r = olyEntry(g, p.id);
+
+  /* 연타 묶음 전송(seq: ['L','R',...]) 과 단건(side) 모두 지원 */
+  let sides;
+  if (Array.isArray(payload.seq)) {
+    sides = payload.seq.slice(0, 30).map(s => String(s == null ? '' : s).toUpperCase());
+  } else {
+    sides = [String(payload.side == null ? '' : payload.side).toUpperCase()];
+  }
+  if (!sides.length) sides = [''];
+
+  /* ---- 16. 100m 달리기 · 17. 자유형 50m 수영: 왼쪽/오른쪽 교대 ---- */
+  if (g.type === 'olympic_100m' || g.type === 'olympic_swim') {
+    if (sides.some(s => s !== 'L' && s !== 'R')) return { ok: false, error: '왼쪽·오른쪽을 번갈아 눌러 주세요.' };
+    let lastAlt = true;
+    for (const side of sides) {
+      let alternating = true;
+      let mult = 1;
+      if (r.lastSide && r.lastSide === side) { alternating = false; mult = cfg.slowFactor; r.combo = 1; }
+      else r.combo = (r.lastSide ? r.combo : 0) + 1;
+      r.lastSide = side;
+      r.taps += 1;
+      if (r.combo > r.maxCombo) r.maxCombo = r.combo;
+      r.dist = Math.min(cfg.finish, r.dist + cfg.perTap * mult);
+      lastAlt = alternating;
+      if (r.dist >= cfg.finish && !r.finishAt) r.finishAt = now;
+      if (r.dist >= cfg.finish && !g.finishAt) {
+        g.finishAt = now;
+        g.finishBy = p.id;
+        setRoomTimer(room, () => {
+          if (room.game !== g || g.phase !== 'running') return;
+          finalizeOlympic(room, g);
+        }, 300);
+      }
+    }
+    olympicBroadcast(room);
+    return { ok: true, accepted: sides.length, alternating: lastAlt, taps: r.taps, dist: round1(r.dist), combo: r.combo, maxCombo: r.maxCombo, finished: r.dist >= cfg.finish };
+  }
+
+  /* ---- 18. 역도: 터치 1회 = +4kg, 60·100·140·180kg 단계 연출 ---- */
+  if (g.type === 'olympic_weight') {
+    r.taps += sides.length;
+    r.kg = r.taps * cfg.kgPerTap;
+    for (let i = r.milestone; i < cfg.milestones.length; i++) {
+      if (r.kg >= cfg.milestones[i]) {
+        r.milestone = i + 1;
+        toast(room, p.id, OLYMPIC_MILESTONE_TEXT[i + 1] || '', 'win');
+      }
+    }
+    olympicBroadcast(room);
+    return { ok: true, accepted: sides.length, taps: r.taps, kg: r.kg, milestone: r.milestone };
+  }
+
+  /* ---- 19. 사이클: 연타 템포로 속도 상승 + 시간에 따른 감속·거리 적립 ---- */
+  if (g.type === 'olympic_cycle') {
+    olyProjectCycle(r, now);
+    r.taps += sides.length;
+    r.kmh = Math.min(cfg.maxKmh, r.kmh + cfg.gainKmh * sides.length);
+    if (r.kmh > r.topKmh) r.topKmh = r.kmh;
+    r.lastAt = now;
+    olympicBroadcast(room);
+    return { ok: true, accepted: sides.length, taps: r.taps, dist: round1(r.dist), kmh: Math.round(r.kmh), boost: r.kmh >= 48 };
+  }
+
+  /* ---- 20. 조정 보트: 노 젓기 연타 (팀전은 팀원 평균으로 거리 환산) ---- */
+  r.taps += sides.length;
+  r.dist = r.taps * cfg.perTap;
+  olympicBroadcast(room);
+  return { ok: true, accepted: sides.length, taps: r.taps, dist: round1(r.dist) };
+};
+
+/* 진행 중 실시간 리더보드 (TOP 8) — 팀전 조정은 팀 보트 순위 */
+function olympicLive(room, g, now) {
+  const t = g.type;
+  const at = Math.min(now, (g.endsAt || now) + 300);
+  if (t === 'olympic_rowing' && g.mode === 'team') {
+    const rows = (room.teams || []).map(team => {
+      let total = 0;
+      for (const [pid, r] of Object.entries(g.prog)) {
+        const p = room.participants.get(pid);
+        if (p && p.teamId === team.id) total += r.taps;
+      }
+      const count = (g.teamCounts && g.teamCounts[team.id]) || 0;
+      const avg = count ? total / count : 0;
+      return { teamId: team.id, name: team.name, color: team.color, total, avg: round1(avg), members: count, dist: round1(avg * OLYMPIC_CFG.olympic_rowing.perTap) };
+    });
+    rows.sort((a, b) => b.dist - a.dist || b.total - a.total || a.name.localeCompare(b.name));
+    return { rows: rows.slice(0, 8), team: true };
+  }
+  const rows = [];
+  for (const p of room.participants.values()) {
+    const r = g.prog[p.id];
+    if (!r || r.taps <= 0) continue;
+    if (t === 'olympic_cycle') olyProjectCycle(r, at);
+    const value = t === 'olympic_weight' ? r.kg : r.dist;
+    rows.push({
+      pid: p.id, name: p.name, teamId: p.teamId, taps: r.taps,
+      dist: round1(r.dist), kg: Math.round(r.kg), kmh: Math.round(r.kmh), topKmh: Math.round(r.topKmh),
+      value: round1(value)
+    });
+  }
+  rows.sort((a, b) => b.value - a.value || b.taps - a.taps || a.name.localeCompare(b.name));
+  return { rows: rows.slice(0, 8), team: false };
+}
+
+function olympicPublic(room, g) {
+  const cfg = OLYMPIC_CFG[g.type] || {};
+  const live = (g.phase === 'running' || g.phase === 'countdown') ? olympicLive(room, g, Date.now()) : null;
+  return {
+    type: g.type, phase: g.phase, round: g.round,
+    durationMs: g.durationMs, countdownMs: g.countdownMs,
+    startsAt: g.startsAt, endsAt: g.endsAt, finishAt: g.finishAt || 0, finishBy: g.finishBy || null,
+    finish: cfg.finish || 0,
+    mode: g.type === 'olympic_rowing' ? (g.mode || (room.teams.length ? 'team' : 'individual')) : null,
+    live: live ? live.rows : null,
+    liveTeamMode: live ? live.team : false,
+    results: g.phase === 'result' ? g.results : null
+  };
+}
+
+function finalizeOlympic(room, g) {
+  if (g.phase === 'result') return;
+  g.phase = 'result';
+  const t = g.type;
+  const now = Date.now();
+  const at = Math.min(now, (g.endsAt || now) + 300);
+
+  /* ---------- 20. 조정 보트 — 팀전 모드 ---------- */
+  if (t === 'olympic_rowing' && g.mode === 'team') {
+    const roster = new Set(g.roster || []);
+    const teams = (room.teams || []).map(team => {
+      const members = [];
+      let total = 0;
+      for (const pid of roster) {
+        const p = room.participants.get(pid);
+        if (!p || p.teamId !== team.id) continue;
+        const r = g.prog[pid];
+        const taps = r ? r.taps : 0;
+        total += taps;
+        members.push({ pid, name: p.name, taps });
+      }
+      members.sort((a, b) => b.taps - a.taps || a.name.localeCompare(b.name));
+      const count = (g.teamCounts && g.teamCounts[team.id]) || members.length;
+      const avg = count ? total / count : 0;
+      return {
+        teamId: team.id, name: team.name, color: team.color,
+        total, avg: round1(avg), members: count, dist: round1(avg * OLYMPIC_CFG.olympic_rowing.perTap),
+        rosterMembers: members
+      };
+    });
+    teams.sort((a, b) => b.dist - a.dist || b.total - a.total || a.name.localeCompare(b.name));
+    let rank = 0, prev = null;
+    teams.forEach((x, i) => { if (x.dist !== prev) { rank = i + 1; prev = x.dist; } x.rank = rank; });
+
+    const awards = [];
+    for (const x of teams.slice(0, 3)) {
+      if (x.total <= 0) continue;
+      const pts = OLYMPIC_AWARD_PTS[awards.length];
+      const team = findTeam(room, x.teamId);
+      if (team) team.score += pts;            // 팀 점수에는 메달 점수를 한 번만
+      for (const m of x.rosterMembers) {      // 팀원 개인 점수에도 같은 점수 적립
+        const p = room.participants.get(m.pid);
+        if (!p) continue;
+        p.score += pts;
+        emitYou(room, p);
+      }
+      awards.push({ rank: x.rank, teamId: x.teamId, name: x.name, color: x.color, pts, dist: x.dist, total: x.total, avg: x.avg, members: x.members });
+    }
+    const ranking = teams.map(x => ({ rank: x.rank, teamId: x.teamId, name: x.name, color: x.color, dist: x.dist, total: x.total, avg: x.avg, members: x.members, taps: x.total }));
+    const playerTop = Object.entries(g.prog)
+      .map(([pid, r]) => {
+        const p = room.participants.get(pid);
+        if (!p || !r.taps) return null;
+        const tm = findTeam(room, p.teamId);
+        return { pid, name: p.name, teamId: p.teamId, teamName: tm ? tm.name : null, taps: r.taps, dist: round1(r.taps * OLYMPIC_CFG.olympic_rowing.perTap) };
+      })
+      .filter(Boolean)
+      .sort((a, b) => b.taps - a.taps || a.name.localeCompare(b.name))
+      .slice(0, 10);
+
+    g.results = { mode: 'team', unit: 'm', ranking, top10: ranking.slice(0, 10), awards, podium: awards.slice(0, 3), playerTop, finishAt: 0 };
+    broadcast(room);
+    if (awards.length) {
+      celebrate(room, `🚣 조정 보트 1위: ${teams[0].name} (평균 ${teams[0].avg}회 · ${teams[0].dist}m)`);
+    }
+    return;
+  }
+
+  /* ---------- 16·17·18·19·20(개인전) — 개인 순위 ---------- */
+  const list = [];
+  for (const p of room.participants.values()) {
+    const r = g.prog[p.id];
+    if (!r) {
+      list.push({ pid: p.id, name: p.name, teamId: p.teamId, taps: 0, dist: 0, kg: 0, kmh: 0, topKmh: 0, value: 0, finished: false, finishAt: 0 });
+      continue;
+    }
+    if (t === 'olympic_cycle') olyProjectCycle(r, at);
+    const dist = round1(r.dist);
+    const kg = Math.round(r.kg);
+    const value = t === 'olympic_weight' ? kg : dist;
+    const finished = (t === 'olympic_100m' || t === 'olympic_swim') ? dist >= OLYMPIC_CFG[t].finish : false;
+    list.push({
+      pid: p.id, name: p.name, teamId: p.teamId,
+      taps: r.taps, dist, kg, kmh: Math.round(r.topKmh), topKmh: Math.round(r.topKmh),
+      value: round1(value), finished, finishAt: r.finishAt || 0
+    });
+  }
+  list.sort((a, b) => b.value - a.value || (a.finishAt || Infinity) - (b.finishAt || Infinity) || b.taps - a.taps || a.name.localeCompare(b.name));
+  let rank = 0, prev = null;
+  list.forEach((r, i) => { if (r.value !== prev) { rank = i + 1; prev = r.value; } r.rank = rank; });
+
+  const awards = [];
+  for (const r of list.slice(0, 3)) {
+    if (r.value <= 0) continue;
+    const p = room.participants.get(r.pid);
+    const pts = OLYMPIC_AWARD_PTS[awards.length];
+    addScore(room, p, pts);
+    emitYou(room, p);
+    awards.push({ rank: r.rank, pid: r.pid, name: r.name, teamId: r.teamId, pts, value: r.value, dist: r.dist, kg: r.kg, kmh: r.kmh, taps: r.taps });
+  }
+  g.results = {
+    mode: t === 'olympic_rowing' ? 'individual' : null,
+    unit: t === 'olympic_weight' ? 'kg' : 'm',
+    ranking: list, top10: list.slice(0, 10), awards, podium: awards.slice(0, 3),
+    finishAt: g.finishAt || 0
+  };
+  broadcast(room);
+  if (awards.length) {
+    const icon = t === 'olympic_100m' ? '🏃' : t === 'olympic_swim' ? '🏊' : t === 'olympic_weight' ? '🏋️' : t === 'olympic_cycle' ? '🚴' : '🚣';
+    const top = list[0];
+    const valText = t === 'olympic_weight' ? `${top.kg}kg` : t === 'olympic_cycle' ? `${top.dist}m · 최고 ${top.kmh}km/h` : `${top.dist}m`;
+    const medals = ['🥇 금메달', '🥈 은메달', '🥉 동메달'];
+    for (let i = 0; i < awards.length; i++) toast(room, awards[i].pid, `${medals[i]}! +${awards[i].pts}점`, 'win');
+    celebrate(room, `${icon} 1위: ${top.name} (${valText})`);
+  }
+}
+
+/* ------------------------------------------------------------------ */
 /*  진행자 액션 라우터                                                 */
 /* ------------------------------------------------------------------ */
 function handleHostAction(room, socket, action, payload) {
@@ -2020,6 +2363,21 @@ function handleHostAction(room, socket, action, payload) {
       return { ok: true };
     }
 
+    /* --- 16~20. 🏅 올림픽 연타 5종 --- */
+    case 'olympic:start':
+      if (!OLYMPIC_TYPES.includes(g.type)) return { ok: false, error: '먼저 올림픽 게임을 선택해 주세요.' };
+      if (g.phase === 'countdown' || g.phase === 'running') return { ok: false, error: '이미 진행 중이에요!' };
+      return games.olympicStart(room, g, payload);
+    case 'olympic:reset': {
+      if (!OLYMPIC_TYPES.includes(g.type)) return { ok: false, error: '먼저 올림픽 게임을 선택해 주세요.' };
+      clearRoomTimers(room);
+      const durationMs = g.durationMs;
+      room.game = initGame(room, g.type);
+      room.game.durationMs = durationMs;
+      broadcast(room);
+      return { ok: true };
+    }
+
     default:
       return { ok: false, error: '알 수 없는 진행자 동작이에요: ' + action };
   }
@@ -2237,6 +2595,7 @@ io.on('connection', socket => {
   playerEvent('charades:cheer', games.charadesCheer);
   playerEvent('secret:ack', (room, p) => games.secretAck(room, p));
   playerEvent('telepathy:pick', games.telepathyPick);
+  playerEvent('olympic:tap', games.olympicTap);
 
   /* --- 접속 해제 --- */
   socket.on('disconnect', () => {
@@ -2296,7 +2655,7 @@ if (cleanupTimer.unref) cleanupTimer.unref();
 if (require.main === module) {
   server.listen(PORT, '0.0.0.0', () => {
     console.log('==============================================================');
-    console.log(' 🎉 MC 파티 스테이지 — QR 실시간 동시접속 15종 게임 서버');
+    console.log(' 🎉 MC 파티 스테이지 — QR 실시간 동시접속 20종 게임 서버');
     console.log(` ▶ 진행자(MC) 화면 : http://localhost:${PORT}/host`);
     console.log(` ▶ 참가자 화면     : http://localhost:${PORT}/  (QR 스캔 시 ?room=코드 자동 입력)`);
     console.log(` ▶ 헬스 체크       : http://localhost:${PORT}/api/health`);
